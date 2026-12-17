@@ -56,7 +56,7 @@ export const SHOP_UPGRADES: StationUpgrade[] = [
   { id: "turbo_rice_cooker", name: "Turbo Rice Cooker", costPesos: 150, description: "2.5s cook, 8 scoops" },
   { id: "fast_tsinelas", name: "Fast Tsinelas", costPesos: 160, description: "+25% Aling Nena walk speed" },
   { id: "third_counter_slot", name: "3rd Counter Slot", costPesos: 170, description: "Hold 3 plated items on counter" },
-  { id: "second_kawali_burner", name: "2nd Kawali Burner", costPesos: 180, description: "Cook 2 kawali dishes at once" },
+  { id: "second_kawali_burner", name: "2nd Kawali Burner", costPesos: 180, description: "Non-stick second burner: cook 2 dishes at once, +3s before food burns" },
   { id: "electric_ice_shaver", name: "Electric Ice Shaver", costPesos: 190, description: "2s Halo-Halo prep" },
   { id: "electric_fan_decor", name: "Electric Fan & Decor", costPesos: 200, description: "+20% customer patience" },
   { id: "double_grill_grate", name: "Double Grill Grate", costPesos: 210, description: "Grill 2 Pork BBQ orders at once" },

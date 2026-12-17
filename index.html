@@ -6,130 +6,344 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Manila Rush — Filipino Carinderia Prototype</title>
+    <title>Manila Rush</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect fill='%23ea580c' width='16' height='16' rx='3'/%3E%3Ccircle cx='8' cy='9' r='4' fill='%23fff7ed'/%3E%3C/svg%3E"
+    />
     <style>
       :root {
-        --warm-bg: #1e1612;
-        --amber: #f59e0b;
-        --cream: #fff7ed;
-        --cocoa: #3b2618;
+        --ink: #2a160f;
+        --cocoa: #3b2418;
+        --paper: #fff6e8;
+        --mango: #f4a261;
+        --sun: #f6c445;
+        --coral: #e15a3a;
+        --leaf: #2f7d4a;
+        --sky: #2f6f8f;
+        --boug: #c43b6e;
+        --line: rgba(42, 22, 15, 0.14);
+        --shadow: 0 18px 50px rgba(42, 22, 15, 0.28);
+        --title: "Noto Sans", "Arial Rounded MT Bold", "Segoe UI", sans-serif;
+        --body: "Noto Sans", "Segoe UI", sans-serif;
       }
 
-      * {
-        box-sizing: border-box;
+      * { box-sizing: border-box; }
+      html, body {
         margin: 0;
-        padding: 0;
-      }
-
-      html,
-      body {
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: var(--warm-bg);
-        color: var(--cream);
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background:
+          radial-gradient(1200px 500px at 50% -10%, rgba(246, 196, 69, 0.18), transparent 55%),
+          #24160f;
+        color: var(--paper);
+        font-family: var(--body);
         touch-action: manipulation;
         user-select: none;
       }
 
-      #app {
-        position: relative;
-        width: 100vw;
-        height: 100vh;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+      button, .btn {
+        font-family: var(--title);
+        border: 0;
+        cursor: pointer;
+        border-radius: 999px;
+        min-height: 48px;
+        padding: 0 18px;
+        font-size: 16px;
+        letter-spacing: 0.01em;
+        background: var(--sun);
+        color: var(--ink);
+        box-shadow: 0 2px 0 #a16207;
       }
-
-      #game-root {
-        width: 100%;
-        height: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+      button.secondary {
+        background: transparent;
+        color: var(--paper);
+        box-shadow: inset 0 0 0 2px rgba(255, 246, 232, 0.45);
       }
+      button.danger { background: var(--coral); color: white; box-shadow: 0 2px 0 #9a3412; }
+      button:active { transform: translateY(1px); }
+      button:focus-visible, .btn:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+      button:disabled { opacity: 0.45; cursor: default; }
 
-      /* Single shared Rive HUD overlay canvas (respects Chrome's ~16 WebGL context cap) */
+      #app { position: relative; width: 100vw; height: 100vh; }
+      #game-root { width: 100%; height: 100%; }
+
       #rive-hud-layer {
         position: absolute;
         inset: 0;
+        z-index: 8;
         pointer-events: none;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        padding: 12px 16px;
-        z-index: 10;
       }
-
       #rive-hud-canvas {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
         pointer-events: none;
+        background: transparent;
       }
 
-      /* Graceful DOM fallback HUD when public/assets/rive/hud.riv is not yet added */
-      #hud-fallback {
-        position: relative;
+      #hud-shell {
+        display: none;
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        right: 8px;
+        z-index: 2;
+        pointer-events: auto;
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px 10px;
+        border-radius: 18px;
+        background: rgba(36, 22, 15, 0.88);
+        border: 1px solid rgba(246, 196, 69, 0.45);
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(8px);
+      }
+      body.playing #hud-shell { display: flex; }
+      .hud-top, .hud-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
-        padding: 10px 16px;
-        border-radius: 12px;
-        background: rgba(30, 22, 18, 0.84);
-        border: 1px solid rgba(245, 158, 11, 0.45);
-        backdrop-filter: blur(6px);
-        pointer-events: auto;
-        font-size: 14px;
-      }
-
-      #hud-fallback .brand {
-        font-weight: 800;
-        letter-spacing: 0.04em;
-        color: var(--amber);
-      }
-
-      #hud-fallback .metrics {
-        display: flex;
-        align-items: center;
-        gap: 16px;
+        gap: 10px;
         flex-wrap: wrap;
       }
-
-      #hud-fallback .pill {
-        background: rgba(255, 247, 237, 0.08);
-        padding: 4px 10px;
-        border-radius: 999px;
+      .brand {
+        font-family: var(--title);
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        color: var(--sun);
+        font-size: 14px;
+      }
+      #hud-day { font-weight: 700; }
+      #hud-theme { color: #fdba74; }
+      #hud-clock {
+        font-family: var(--title);
+        font-size: 28px;
+        line-height: 1;
+        min-width: 72px;
         font-variant-numeric: tabular-nums;
       }
-
-      #hud-fallback .fever {
-        background: #dc2626;
-        color: #fff;
+      #hud-clock.danger { color: #fecaca; }
+      .quota-wrap { position: relative; width: min(280px, 42vw); height: 22px; }
+      .quota-track {
+        position: absolute;
+        left: 0; right: 0; top: 8px;
+        height: 8px;
+        border-radius: 99px;
+        background: rgba(255, 246, 232, 0.16);
+        overflow: hidden;
+      }
+      #hud-quota-fill {
+        height: 100%;
+        width: 0;
+        border-radius: inherit;
+        background: linear-gradient(90deg, var(--leaf), var(--sun));
+      }
+      #hud-quota-fill.full { background: linear-gradient(90deg, var(--sun), #fff1b8); }
+      .mark {
+        position: absolute;
+        top: 0;
+        transform: translateX(-50%);
+        font-size: 10px;
+        color: rgba(255, 246, 232, 0.55);
         font-weight: 700;
       }
+      .mark.met { color: var(--sun); }
+      #hud-pesos, #hud-bank { font-variant-numeric: tabular-nums; font-weight: 700; }
+      #hud-bank { color: #fdba74; font-weight: 600; font-size: 13px; }
+      #hud-hearts { display: flex; gap: 4px; }
+      #hud-hearts .heart {
+        width: auto;
+        height: auto;
+        color: rgba(255, 246, 232, 0.28);
+        font-size: 18px;
+        line-height: 1;
+      }
+      #hud-hearts .heart::before { content: "♥"; }
+      #hud-hearts .heart.on { color: var(--boug); }
+      #hud-combo {
+        min-width: 72px;
+        text-align: center;
+        padding: 4px 8px;
+        border-radius: 999px;
+        background: rgba(255, 246, 232, 0.08);
+        font-weight: 800;
+        font-size: 13px;
+      }
+      #hud-combo.fever { background: var(--coral); color: white; }
+      .hud-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      .hud-actions button {
+        min-height: 36px;
+        padding: 0 12px;
+        font-size: 13px;
+      }
+      #hud-orders, #hud-tray { display: flex; gap: 6px; flex-wrap: wrap; }
+      .order-chip, .tray-slot {
+        border-radius: 999px;
+        padding: 4px 10px;
+        background: rgba(255, 246, 232, 0.1);
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .order-chip.urgent { background: var(--coral); color: white; }
+      .order-chip.quiet, .tray-slot.empty { opacity: 0.7; font-weight: 600; }
+      .tray-slot { box-shadow: inset 4px 0 0 var(--dish, var(--mango)); }
+      .tray-slot.warn { background: #9a3412; }
+      .tray-slot.spoiled { background: #292524; color: #fecaca; }
+      #hud-hint { flex: 1; min-width: 180px; color: #ffedd5; font-size: 13px; }
+      #hud-rive-mode { font-size: 10px; letter-spacing: 0.04em; color: rgba(255, 246, 232, 0.45); }
+
+      #fever-banner {
+        position: absolute;
+        left: 50%;
+        top: 42%;
+        transform: translate(-50%, -20px);
+        z-index: 9;
+        pointer-events: none;
+        font-family: var(--title);
+        font-size: clamp(42px, 8vw, 84px);
+        letter-spacing: 0.12em;
+        color: var(--sun);
+        text-shadow: 0 8px 0 #9a3412, 0 0 24px rgba(246, 196, 69, 0.8);
+        opacity: 0;
+      }
+      #fever-banner.show { animation: fever-pop 0.45s ease both; opacity: 1; }
+      body.fever #game-root { filter: saturate(1.25) contrast(1.05); }
 
       #hud-toast {
-        align-self: center;
-        margin-bottom: 12px;
-        padding: 8px 16px;
-        border-radius: 999px;
-        background: rgba(245, 158, 11, 0.92);
-        color: #1e1612;
-        font-weight: 700;
-        font-size: 14px;
-        opacity: 0;
-        transform: translateY(8px);
-        transition: opacity 0.2s ease, transform 0.2s ease;
+        position: absolute;
+        left: 50%;
+        bottom: 18px;
+        transform: translateX(-50%) translateY(8px);
+        z-index: 12;
         pointer-events: none;
+        padding: 8px 14px;
+        border-radius: 999px;
+        background: var(--sun);
+        color: var(--ink);
+        font-weight: 800;
+        opacity: 0;
       }
+      #hud-toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); transition: 0.18s ease; }
 
-      #hud-toast.visible {
-        opacity: 1;
-        transform: translateY(0);
+      .screen {
+        display: none;
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        overflow: auto;
+        padding: 24px 16px 32px;
+        background:
+          radial-gradient(900px 420px at 50% 0%, rgba(244, 162, 97, 0.25), transparent 60%),
+          linear-gradient(180deg, #3b2418 0%, #24160f 100%);
+      }
+      .screen.active { display: flex; align-items: flex-start; justify-content: center; }
+      .poster, .card {
+        width: min(720px, 100%);
+        margin: auto;
+        background: var(--paper);
+        color: var(--ink);
+        border-radius: 28px;
+        padding: 28px 24px 24px;
+        box-shadow: var(--shadow);
+        position: relative;
+      }
+      .poster::before, .card::before {
+        content: "";
+        display: block;
+        height: 14px;
+        margin: -28px -24px 18px;
+        border-radius: 28px 28px 0 0;
+        background: repeating-linear-gradient(90deg, var(--coral) 0 22px, var(--sun) 22px 44px, var(--leaf) 44px 66px);
+      }
+      h1, h2, h3 { font-family: var(--title); margin: 0 0 8px; line-height: 1.05; }
+      h1 { font-size: clamp(40px, 8vw, 68px); letter-spacing: -0.03em; }
+      h2 { font-size: clamp(28px, 5vw, 40px); }
+      .lede { font-size: 18px; margin: 0 0 16px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+      .kicker {
+        font-family: var(--title);
+        text-transform: uppercase;
+        letter-spacing: 0.14em;
+        font-size: 12px;
+        color: var(--coral);
+        margin-bottom: 6px;
+      }
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+      .pill, .dish-pill, .guest-pill {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px 10px;
+        border-radius: 14px;
+        background: #fff;
+        border: 1px solid var(--line);
+        font-weight: 700;
+      }
+      .swatch { width: 14px; height: 14px; border-radius: 50%; background: var(--c, var(--mango)); flex: none; }
+      .stars { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 12px; }
+      .star-card {
+        flex: 1;
+        min-width: 120px;
+        background: white;
+        border-radius: 16px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+      }
+      .star-card strong { display: block; font-family: var(--title); font-size: 20px; }
+      .help-block { margin: 12px 0; }
+      .help-block h3 { font-size: 18px; }
+      .help-block p, .help-block li { margin: 4px 0; }
+      .shop-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+      .upgrade {
+        background: white;
+        border-radius: 16px;
+        padding: 12px;
+        border: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .upgrade h3 { font-size: 16px; }
+      .upgrade p { margin: 0; font-size: 13px; color: #5c4033; }
+      .upgrade .cost { font-family: var(--title); color: var(--leaf); }
+      .upgrade.owned { background: #ecfccb; }
+      .score-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 12px; }
+      .score-stats div { background: white; border-radius: 14px; padding: 8px 10px; }
+      .score-stats span { display: block; font-size: 12px; color: #7c5a48; }
+      .big-stars { font-size: 42px; letter-spacing: 0.08em; color: var(--coral); }
+      #modal-confirm {
+        display: none;
+        position: absolute;
+        inset: 0;
+        z-index: 40;
+        background: rgba(24, 12, 8, 0.62);
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      #modal-confirm.active { display: flex; }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+      }
+      @keyframes fever-pop {
+        from { transform: translate(-50%, 10px) scale(0.8); opacity: 0; }
+        to { transform: translate(-50%, -20px) scale(1); opacity: 1; }
+      }
+      @media (max-width: 720px) {
+        .poster, .card { padding: 22px 14px 16px; }
+        .poster::before, .card::before { margin: -22px -14px 14px; }
+        #hud-clock { font-size: 22px; }
+        .quota-wrap { width: 100%; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #fever-banner.show { animation: none; }
       }
     </style>
   </head>
@@ -138,18 +352,193 @@
       <div id="game-root"></div>
       <div id="rive-hud-layer">
         <canvas id="rive-hud-canvas"></canvas>
-        <div id="hud-fallback" aria-label="Manila Rush HUD">
-          <div class="brand">MANILA RUSH</div>
-          <div class="metrics">
-            <span class="pill" id="hud-day">Day 1</span>
-            <span class="pill" id="hud-clock">2:00</span>
-            <span class="pill" id="hud-pesos">₱0 / ₱450</span>
-            <span class="pill" id="hud-strikes">Strikes: 0/3</span>
-            <span class="pill" id="hud-combo">Combo: 0x</span>
-            <span class="pill" id="hud-rive-mode">HUD: Fallback (add hud.riv)</span>
+        <div id="hud-shell" aria-label="Shift HUD">
+          <div class="hud-top">
+            <div>
+              <div class="brand">MANILA RUSH</div>
+              <div><span id="hud-day">Day 1</span> · <span id="hud-theme">Soft Opening</span></div>
+            </div>
+            <div>
+              <div id="hud-clock">2:00</div>
+              <div class="quota-wrap" aria-hidden="true">
+                <div class="quota-track"><div id="hud-quota-fill"></div></div>
+                <span class="mark" id="hud-mark-1">1★</span>
+                <span class="mark" id="hud-mark-2">2★</span>
+                <span class="mark" id="hud-mark-3">3★</span>
+              </div>
+            </div>
+            <div>
+              <div id="hud-pesos">₱0 today</div>
+              <div id="hud-bank">Bank ₱0</div>
+            </div>
+            <div class="hud-actions">
+              <div id="hud-hearts" aria-label="Walk-out strikes">
+                <span class="heart on"></span>
+                <span class="heart on"></span>
+                <span class="heart on"></span>
+              </div>
+              <div id="hud-combo">Combo</div>
+              <button type="button" id="btn-hud-pause">Pause</button>
+              <button type="button" id="btn-hud-mute">Sound</button>
+              <button type="button" id="btn-hud-restart">Restart</button>
+            </div>
+          </div>
+          <div class="hud-row">
+            <div id="hud-orders"></div>
+            <div id="hud-tray"></div>
+          </div>
+          <div class="hud-row">
+            <div id="hud-hint"></div>
+            <div id="hud-rive-mode">Rive standby · DOM HUD</div>
+          </div>
+          <p id="hud-status" class="sr-only"></p>
+        </div>
+        <div id="fever-banner">FEVER</div>
+        <div id="hud-toast" role="status"></div>
+      </div>
+
+      <section id="screen-title" class="screen active">
+        <div class="poster">
+          <div class="kicker">A 5-day carinderia rush</div>
+          <h1>Manila Rush</h1>
+          <p class="lede">Run Aling Nena's sidewalk kitchen. Seat the barangay, fire the kawali, and chase the daily peso quota before three guests walk out.</p>
+          <div class="actions">
+            <button type="button" id="btn-new-game">New Game</button>
+            <button type="button" id="btn-continue" class="secondary" hidden>Continue</button>
+            <button type="button" id="btn-help" class="secondary">How to Play</button>
           </div>
         </div>
-        <div id="hud-toast"></div>
+      </section>
+
+      <section id="screen-help" class="screen">
+        <div class="card">
+          <div class="kicker">Controls</div>
+          <h2>How to play</h2>
+          <div class="help-block">
+            <h3>The shift</h3>
+            <p>Each day is a timed lunch service. Hit the 1-star peso quota before the bell, or the day fails. Three angry walk-outs close the carinderia immediately.</p>
+          </div>
+          <div class="help-block">
+            <h3>Seating</h3>
+            <ul>
+              <li>Tap an open table to seat the next guest.</li>
+              <li>Tap a guest, then a table, to choose their seat.</li>
+              <li>Tap a selected guest again to auto-seat them.</li>
+              <li>Or drag a guest onto a clean table.</li>
+            </ul>
+          </div>
+          <div class="help-block">
+            <h3>Orders and cooking</h3>
+            <p>Guests browse, then raise a dish bubble. Tap the table so Aling Nena takes the order. Cook at the matching station. Rice stays warm in the saingan — Tapsilog, Adobo, and Sinigang will not plate without a scoop. Tap BASTE when the Ihawan flashes or the BBQ comes out overcooked.</p>
+          </div>
+          <div class="help-block">
+            <h3>Hands, counter, trash</h3>
+            <p>Aling Nena carries two dishes. The serving counter holds extras (three after the upgrade). Halo-Halo melts in about 8 seconds, even on the tray. Dump burnt or wrong food at the Basurahan for −₱20.</p>
+          </div>
+          <div class="help-block">
+            <h3>Service</h3>
+            <p>Serve matching dishes, then bus the dirty table. Empty hands on a waiting table — or the Malapit na po! button — pauses that guest for 3 seconds, once each. Two dishes in one trip is a Sabay Serve (+₱25). Office workers tip extra if both plates land within 4 seconds.</p>
+          </div>
+          <div class="help-block">
+            <h3>Combos and Fever</h3>
+            <p>Chain the same kind of action (seat, cook, serve, or clean). 2× +₱15, 3× +₱35, 4× +₱60, 5× +₱100 and Fever: five seconds where nobody loses patience and tips are doubled. You can queue 3 taps ahead — the numbered markers show where she will walk.</p>
+          </div>
+          <div class="actions">
+            <button type="button" id="btn-help-back">Back</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="screen-brief" class="screen">
+        <div class="card">
+          <div class="kicker" id="brief-kicker">Day 1</div>
+          <h2 id="brief-title">Soft Opening</h2>
+          <p class="lede" id="brief-pacing"></p>
+          <h3>New today</h3>
+          <div id="brief-unlocks" class="grid"></div>
+          <h3>Quota</h3>
+          <div id="brief-quota" class="stars"></div>
+          <p id="brief-bank"></p>
+          <div class="actions">
+            <button type="button" id="btn-start-shift">Start shift</button>
+            <button type="button" id="btn-brief-menu" class="secondary">Main menu</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="screen-score" class="screen">
+        <div class="card">
+          <div class="kicker" id="score-kicker">Day 1</div>
+          <h2 id="score-title">Shift complete</h2>
+          <div class="big-stars" id="score-stars">★★★</div>
+          <p class="lede" id="score-copy"></p>
+          <div class="score-stats" id="score-stats"></div>
+          <div class="actions">
+            <button type="button" id="btn-score-next">Continue</button>
+            <button type="button" id="btn-score-menu" class="secondary">Main menu</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="screen-shop" class="screen">
+        <div class="card">
+          <div class="kicker">Between services</div>
+          <h2>Upgrade shop</h2>
+          <p class="lede" id="shop-bank">Bank ₱0</p>
+          <div id="shop-grid" class="shop-grid"></div>
+          <div class="actions">
+            <button type="button" id="btn-shop-next">Open next day</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="screen-victory" class="screen">
+        <div class="card">
+          <div class="kicker">Barangay fiesta</div>
+          <h2>Salamat, Aling Nena!</h2>
+          <p class="lede" id="victory-copy"></p>
+          <div id="victory-stats" class="score-stats"></div>
+          <div class="actions">
+            <button type="button" id="btn-victory-again">Play again</button>
+            <button type="button" id="btn-victory-menu" class="secondary">Main menu</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="screen-gameover" class="screen">
+        <div class="card">
+          <div class="kicker">The kaldero went quiet</div>
+          <h2 id="over-title">Day failed</h2>
+          <p class="lede" id="over-copy"></p>
+          <div class="actions">
+            <button type="button" id="btn-over-retry">Retry day</button>
+            <button type="button" id="btn-over-menu" class="secondary">Main menu</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="screen-pause" class="screen">
+        <div class="card">
+          <div class="kicker">Shift paused</div>
+          <h2>Aling Nena is catching her breath</h2>
+          <div class="actions">
+            <button type="button" id="btn-pause-resume">Resume</button>
+            <button type="button" id="btn-pause-help" class="secondary">How to play</button>
+            <button type="button" id="btn-pause-restart" class="secondary">Restart day</button>
+            <button type="button" id="btn-pause-mute" class="secondary">Sound</button>
+            <button type="button" id="btn-pause-quit" class="danger">Main menu</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="modal-confirm">
+        <div class="card">
+          <h2 id="confirm-text">Are you sure?</h2>
+          <div class="actions">
+            <button type="button" id="btn-confirm-yes">Yes</button>
+            <button type="button" id="btn-confirm-no" class="secondary">Not now</button>
+          </div>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

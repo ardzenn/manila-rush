@@ -29,7 +29,8 @@ export type CustomerArchetypeId =
 export type CustomerPhase =
   | "queued"
   | "browsing"
-  | "waiting_order"
+  | "order_ready"
+  | "waiting_food"
   | "eating"
   | "paying"
   | "walked_out";
@@ -110,6 +111,7 @@ export interface OrderItem {
   dishId: DishId;
   delivered: boolean;
   deliveredAtSec?: number;
+  quality?: "perfect" | "overcooked";
 }
 
 export interface CustomerOrder {
@@ -121,15 +123,27 @@ export interface CustomerOrder {
   completed: boolean;
 }
 
-export interface StationRuntime {
-  stationId: StationId;
+export interface CookSlot {
   state: StationState;
   activeDishId: DishId | null;
   elapsedSec: number;
   targetCookSec: number;
-  servingsRemaining: number;
   needsBaste: boolean;
   basted: boolean;
+  missedBaste: boolean;
+  servingsRemaining: number;
+  burnAtSec: number | null;
+  overcookedAtSec: number | null;
+}
+
+export interface StationRuntime {
+  stationId: StationId;
+  slots: CookSlot[];
+  riceState: "idle" | "cooking" | "ready";
+  riceElapsed: number;
+  riceTarget: number;
+  riceScoops: number;
+  riceScoopMax: number;
 }
 
 export interface CustomerRuntime {
@@ -142,7 +156,10 @@ export interface CustomerRuntime {
   hearts: number;
   maxHearts: number;
   patiencePausedSec: number;
+  /** Browse countdown while `browsing`, then eat countdown while `eating`. */
   eatRemainingSec: number;
+  /** Once-per-guest "Malapit na po!" reassure has been used. */
+  reassured: boolean;
   order: CustomerOrder | null;
 }
 
@@ -160,16 +177,60 @@ export interface DayConfig {
 // Shared Typed Bridge between Phaser 4 Playfield and Rive UI Layer
 // ============================================================================
 
+export interface HudOrderChip {
+  tableId: number;
+  label: string;
+  urgent: boolean;
+}
+
+export interface HudTrayChip {
+  name: string;
+  color: string;
+  spoiled: boolean;
+  warn: boolean;
+}
+
 export interface HudSnapshot {
   day: number;
+  theme: string;
   timeRemainingSec: number;
   pesos: number;
+  bankPesos: number;
   quotaStars: [number, number, number];
   walkoutStrikes: number; // 0..3
   comboCount: number; // 0..n
   comboAction: ComboActionKind | null;
   feverActive: boolean;
   rushWave: RushWaveKind;
+  hint: string;
+  orders: HudOrderChip[];
+  tray: HudTrayChip[];
+  queueCount: number;
+  statusLine: string;
+}
+
+export interface ShiftReport {
+  day: number;
+  theme: string;
+  passed: boolean;
+  reason: "cleared" | "quota" | "strikes";
+  stars: 0 | 1 | 2 | 3;
+  pesos: number;
+  quota: [number, number, number];
+  tips: number;
+  comboBonus: number;
+  sabayCount: number;
+  maxCombo: number;
+  walkouts: number;
+  dishesServed: number;
+  trashCount: number;
+}
+
+export interface ShiftLaunch {
+  playing: boolean;
+  day: number;
+  upgrades: string[];
+  bankPesos: number;
 }
 
 /** Phaser -> Rive (drives Rive ViewModel / State Machine inputs) */
@@ -177,7 +238,13 @@ export type GameToUiEvent =
   | { type: "HUD_SYNC"; payload: HudSnapshot }
   | { type: "COMBO_POP"; count: number; bonusPesos: number }
   | { type: "DISH_SERVED_HERO"; dishId: DishId; perfect: boolean }
-  | { type: "SHIFT_END"; passed: boolean; stars: 0 | 1 | 2 | 3; pesos: number };
+  | {
+      type: "SHIFT_END";
+      passed: boolean;
+      stars: 0 | 1 | 2 | 3;
+      pesos: number;
+      report: ShiftReport;
+    };
 
 /** Rive -> Phaser (emitted from Rive button triggers) */
 export type UiToGameCommand =

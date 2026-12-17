@@ -1,6 +1,7 @@
 import Phaser from "phaser";
-import { MENU_DISHES } from "../data/menu";
-import type { AuxiliaryFixtureId, DishId, StationId, TrayItem } from "../types/game";
+import { makeDishGraphic } from "../graphics/art";
+import type { DishId, TrayItem } from "../types/game";
+import type { AuxiliaryFixtureId, StationId } from "../types/game";
 
 export type QueuedTargetKind = "station" | "table" | "queue" | "fixture";
 
@@ -14,30 +15,64 @@ export interface QueuedAction {
 
 export const MAX_ACTION_QUEUE = 3;
 export const MAX_TRAY_SLOTS = 2;
+const BASE_SPEED = 360;
 
 /**
- * Playable character: Aling Nena.
- * Manages her 2-hand tray, tap-to-move 3-action queue, and procedural Phaser 4 sprite.
+ * Aling Nena: two-hand tray, three-action tap queue, and a walk bob.
+ * Halo-Halo keeps melting while it sits on her tray.
  */
 export class AlingNena {
   readonly container: Phaser.GameObjects.Container;
-  private readonly leftHandBadge: Phaser.GameObjects.Arc;
-  private readonly rightHandBadge: Phaser.GameObjects.Arc;
-  private readonly queueLabel: Phaser.GameObjects.Text;
+  private readonly scene: Phaser.Scene;
+  private readonly body: Phaser.GameObjects.Container;
+  private readonly leftPlate: Phaser.GameObjects.Arc;
+  private readonly rightPlate: Phaser.GameObjects.Arc;
+  private readonly queueBadge: Phaser.GameObjects.Text;
+  private readonly trayIcons: Phaser.GameObjects.Container[] = [];
 
-  private walkSpeedPxPerSec = 270;
+  private walkSpeed = BASE_SPEED;
   private readonly tray: [TrayItem | null, TrayItem | null] = [null, null];
   private readonly actionQueue: QueuedAction[] = [];
   private activeAction: QueuedAction | null = null;
+  private bob = 0;
+  private meltedFlag = false;
 
   constructor(scene: Phaser.Scene, startX: number, startY: number) {
-    const shadow = scene.add.ellipse(0, 22, 42, 16, 0x000000, 0.28);
-    const body = scene.add.circle(0, 0, 22, 0xfef3c7).setStrokeStyle(3, 0x78350f);
-    const apron = scene.add.rectangle(0, 8, 28, 20, 0xef4444).setStrokeStyle(2, 0x991b1b);
-    const bun = scene.add.circle(0, -21, 9, 0x292524);
+    this.scene = scene;
+    const shadow = scene.add.ellipse(0, 26, 46, 16, 0x000000, 0.28);
+    const bun = scene.add.circle(0, -24, 8, 0x292524);
+    const flower = scene.add.circle(6, -28, 3, 0xfb7185);
+    const head = scene.add.circle(0, -12, 11, 0xfde7c7).setStrokeStyle(2, 0x78350f);
+    const eyeL = scene.add.circle(-4, -13, 1.4, 0x1c1917);
+    const eyeR = scene.add.circle(4, -13, 1.4, 0x1c1917);
+    const smile = scene.add.graphics();
+    smile.lineStyle(2, 0x9f1239, 1);
+    smile.beginPath();
+    smile.arc(0, -8, 4, 0.2 * Math.PI, 0.8 * Math.PI, false);
+    smile.strokePath();
+    const dress = scene.add.ellipse(0, 10, 28, 26, 0xf97316).setStrokeStyle(2, 0x9a3412);
+    const apron = scene.add.rectangle(0, 12, 16, 16, 0xfff7ed).setStrokeStyle(2, 0xf43f5e);
+    const footL = scene.add.ellipse(-8, 24, 8, 4, 0xfacc15);
+    const footR = scene.add.ellipse(8, 24, 8, 4, 0xfacc15);
+
+    this.body = scene.add.container(0, 0, [
+      footL,
+      footR,
+      dress,
+      apron,
+      head,
+      bun,
+      flower,
+      eyeL,
+      eyeR,
+      smile,
+    ]);
+
+    this.leftPlate = scene.add.circle(-26, 6, 10, 0x3b2618, 0.45).setStrokeStyle(2, 0xf59e0b);
+    this.rightPlate = scene.add.circle(26, 6, 10, 0x3b2618, 0.45).setStrokeStyle(2, 0xf59e0b);
     const nameTag = scene.add
-      .text(0, -40, "Aling Nena", {
-        fontFamily: "system-ui, sans-serif",
+      .text(0, -42, "Aling Nena", {
+        fontFamily: "\"Noto Sans\", \"Segoe UI\", sans-serif",
         fontSize: "12px",
         fontStyle: "bold",
         color: "#fff7ed",
@@ -45,33 +80,24 @@ export class AlingNena {
         padding: { x: 6, y: 2 },
       })
       .setOrigin(0.5);
-
-    this.leftHandBadge = scene.add
-      .circle(-24, 4, 9, 0x3b2618, 0.5)
-      .setStrokeStyle(2, 0xf59e0b);
-    this.rightHandBadge = scene.add
-      .circle(24, 4, 9, 0x3b2618, 0.5)
-      .setStrokeStyle(2, 0xf59e0b);
-
-    this.queueLabel = scene.add
-      .text(0, 32, "", {
-        fontFamily: "system-ui, sans-serif",
+    this.queueBadge = scene.add
+      .text(0, 36, "", {
+        fontFamily: "\"Noto Sans\", \"Segoe UI\", sans-serif",
         fontSize: "11px",
         color: "#fde68a",
+        fontStyle: "bold",
       })
       .setOrigin(0.5);
 
     this.container = scene.add.container(startX, startY, [
       shadow,
-      body,
-      apron,
-      bun,
-      this.leftHandBadge,
-      this.rightHandBadge,
+      this.body,
+      this.leftPlate,
+      this.rightPlate,
       nameTag,
-      this.queueLabel,
+      this.queueBadge,
     ]);
-    this.container.setDepth(20);
+    this.container.setDepth(40);
     this.refreshTrayVisuals();
   }
 
@@ -83,8 +109,19 @@ export class AlingNena {
     return this.container.y;
   }
 
-  applyFastTsinelasUpgrade(): void {
-    this.walkSpeedPxPerSec = Math.round(270 * 1.25);
+  setSpeedMultiplier(multiplier: number): void {
+    this.walkSpeed = BASE_SPEED * multiplier;
+  }
+
+  queueLength(): number {
+    return (this.activeAction ? 1 : 0) + this.actionQueue.length;
+  }
+
+  getQueuePoints(): { x: number; y: number }[] {
+    const points: { x: number; y: number }[] = [];
+    if (this.activeAction) points.push({ x: this.activeAction.x, y: this.activeAction.y });
+    for (const action of this.actionQueue) points.push({ x: action.x, y: action.y });
+    return points;
   }
 
   getTrayItems(): TrayItem[] {
@@ -110,7 +147,7 @@ export class AlingNena {
   }
 
   removeDish(dishId: DishId): TrayItem | null {
-    for (let i = 0; i < MAX_TRAY_SLOTS; i++) {
+    for (let i = 0; i < MAX_TRAY_SLOTS; i += 1) {
       const slot = this.tray[i];
       if (slot && slot.dishId === dishId) {
         this.tray[i] = null;
@@ -121,8 +158,8 @@ export class AlingNena {
     return null;
   }
 
-  discardOneItem(): TrayItem | null {
-    for (let i = MAX_TRAY_SLOTS - 1; i >= 0; i--) {
+  takeOne(): TrayItem | null {
+    for (let i = 0; i < MAX_TRAY_SLOTS; i += 1) {
       const slot = this.tray[i];
       if (slot) {
         this.tray[i] = null;
@@ -133,80 +170,97 @@ export class AlingNena {
     return null;
   }
 
-  /**
-   * Queue up to 3 tap actions in sequence (Diner Dash action chaining).
-   */
+  discardOneItem(): TrayItem | null {
+    for (let i = MAX_TRAY_SLOTS - 1; i >= 0; i -= 1) {
+      const slot = this.tray[i];
+      if (slot) {
+        this.tray[i] = null;
+        this.refreshTrayVisuals();
+        return slot;
+      }
+    }
+    return null;
+  }
+
   enqueueAction(action: QueuedAction): boolean {
-    const pendingCount = (this.activeAction ? 1 : 0) + this.actionQueue.length;
-    if (pendingCount >= MAX_ACTION_QUEUE) {
-      return false;
-    }
-    if (!this.activeAction) {
-      this.activeAction = action;
-    } else {
-      this.actionQueue.push(action);
-    }
-    this.refreshQueueVisuals();
+    if (this.queueLength() >= MAX_ACTION_QUEUE) return false;
+    if (!this.activeAction) this.activeAction = action;
+    else this.actionQueue.push(action);
+    this.refreshQueueBadge();
     return true;
   }
 
   clearQueue(): void {
     this.activeAction = null;
     this.actionQueue.length = 0;
-    this.refreshQueueVisuals();
+    this.refreshQueueBadge();
+  }
+
+  consumeMelted(): boolean {
+    const melted = this.meltedFlag;
+    this.meltedFlag = false;
+    return melted;
   }
 
   update(deltaSec: number): void {
-    // Tick melt timers on held items (e.g., Halo-Halo melts after 8s)
-    for (let i = 0; i < MAX_TRAY_SLOTS; i++) {
-      const slot = this.tray[i];
-      if (slot && slot.remainingHoldSec !== null && slot.quality !== "burnt") {
-        slot.remainingHoldSec = Math.max(0, slot.remainingHoldSec - deltaSec);
-        if (slot.remainingHoldSec === 0) {
-          slot.quality = "burnt";
-          this.refreshTrayVisuals();
-        }
+    let melted = false;
+    for (const slot of this.tray) {
+      if (!slot || slot.remainingHoldSec === null || slot.quality === "burnt") continue;
+      slot.remainingHoldSec = Math.max(0, slot.remainingHoldSec - deltaSec);
+      if (slot.remainingHoldSec === 0) {
+        slot.quality = "burnt";
+        melted = true;
       }
     }
+    if (melted) {
+      this.meltedFlag = true;
+      this.refreshTrayVisuals();
+    }
 
-    if (!this.activeAction) return;
+    if (!this.activeAction) {
+      this.bob += deltaSec * 2;
+      this.body.y = Math.sin(this.bob) * 0.6;
+      return;
+    }
 
     const dx = this.activeAction.x - this.container.x;
     const dy = this.activeAction.y - this.container.y;
     const dist = Math.hypot(dx, dy);
-    const step = this.walkSpeedPxPerSec * deltaSec;
+    const step = this.walkSpeed * deltaSec;
+    this.bob += deltaSec * 14;
+    this.body.y = Math.sin(this.bob) * 2.4;
+    if (Math.abs(dx) > 3) this.body.scaleX = dx < 0 ? -1 : 1;
 
     if (dist <= step + 4) {
       this.container.setPosition(this.activeAction.x, this.activeAction.y);
       const finished = this.activeAction;
       this.activeAction = this.actionQueue.shift() ?? null;
-      this.refreshQueueVisuals();
+      this.refreshQueueBadge();
       finished.onArrive();
       return;
     }
 
     this.container.x += (dx / dist) * step;
     this.container.y += (dy / dist) * step;
+    this.container.setDepth(30 + this.container.y * 0.02);
   }
 
   private refreshTrayVisuals(): void {
-    const [left, right] = this.tray;
-    this.leftHandBadge.setFillStyle(
-      left ? (left.quality === "burnt" ? 0x1c1917 : MENU_DISHES[left.dishId].accentColor) : 0x3b2618,
-      left ? 1 : 0.45
-    );
-    this.rightHandBadge.setFillStyle(
-      right
-        ? right.quality === "burnt"
-          ? 0x1c1917
-          : MENU_DISHES[right.dishId].accentColor
-        : 0x3b2618,
-      right ? 1 : 0.45
-    );
+    for (const icon of this.trayIcons) icon.destroy();
+    this.trayIcons.length = 0;
+    this.tray.forEach((item, index) => {
+      const plate = index === 0 ? this.leftPlate : this.rightPlate;
+      plate.setFillStyle(item ? 0xfff7ed : 0x3b2618, item ? 1 : 0.4);
+      if (!item) return;
+      const icon = makeDishGraphic(this.scene, item.dishId, 18, item.quality);
+      icon.setPosition(index === 0 ? -26 : 26, 6);
+      this.container.add(icon);
+      this.trayIcons.push(icon);
+    });
   }
 
-  private refreshQueueVisuals(): void {
-    const count = (this.activeAction ? 1 : 0) + this.actionQueue.length;
-    this.queueLabel.setText(count > 0 ? `Queue: ${count}/${MAX_ACTION_QUEUE}` : "");
+  private refreshQueueBadge(): void {
+    const count = this.queueLength();
+    this.queueBadge.setText(count > 0 ? `${count}/${MAX_ACTION_QUEUE}` : "");
   }
 }

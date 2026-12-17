@@ -132,6 +132,22 @@ export const MENU_DISHES: Record<DishId, DishDefinition> = {
 
 export const MENU_LIST: DishDefinition[] = Object.values(MENU_DISHES);
 
+/** Short labels that fit speech bubbles and the tray. */
+export const DISH_SHORT: Record<DishId, string> = {
+  tapsilog: "Tapsilog",
+  sagot_gulaman: "Sago't Gulaman",
+  pork_adobo: "Adobo",
+  lumpiang_shanghai: "Lumpia",
+  pancit_canton: "Pancit",
+  sinigang_na_baboy: "Sinigang",
+  pork_bbq: "Pork BBQ",
+  halo_halo: "Halo-Halo",
+};
+
+export function dishShort(id: DishId): string {
+  return DISH_SHORT[id];
+}
+
 export function getUnlockedDishesForDay(day: number): DishDefinition[] {
   return MENU_LIST.filter((dish) => dish.unlockDay <= day);
 }

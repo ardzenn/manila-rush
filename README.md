@@ -1,32 +1,20 @@
 # Manila Rush
 
-A browser-based 2D top-down Filipino carinderia time-management game built with **Phaser 4** (kitchen playfield & simulation) and **Rive** (animated UI overlays & hero moments).
+A browser-based 2D top-down Filipino carinderia time-management game. You play **Aling Nena** across five lunch services: seat the queue, cook eight dishes on five stations, chain combos into Fever, and hit the daily peso quota before three guests walk out.
 
-Run Aling Nena's sidewalk carinderia across a 5-day arc—seating guests, juggling 5 Filipino cooking stations, chaining two-handed combos, and unlocking 8 iconic dishes from Tapsilog and Pork Adobo to Sinigang and Halo-Halo.
+Phaser 4 draws the kitchen. A typed bridge in `src/rive/RiveHudBridge.ts` is ready for a single `@rive-app/webgl2` HUD canvas (`public/assets/rive/hud.riv`). Until that file is added, the animated DOM HUD runs the menus, shop, and in-shift readout. Sound is a self-contained WebAudio loop and effects — no external audio files.
 
-- **Design Blueprint Page:** [Manila Rush: Prototype Game Design Blueprint](https://cursor.com/canvas/store-ad9c767b-a365-4ff5-bb2c-f3724241cdf1/0ba571c8-e72a-4303-aef4-46b5d28ec74c)
-- **Local Design Mirror:** [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md)
-- **GitHub Repository:** `https://github.com/ardzenn/manila-rush`
+- **Design:** [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md)
+- **Repository:** https://github.com/ardzenn/manila-rush
 
-## Hybrid Architecture (Phaser 4 + Rive)
-
-| Layer | Engine | Responsibility |
-| --- | --- | --- |
-| Kitchen Playfield | **Phaser 4** (`phaser@4.3.0`) | Single WebGL canvas for top-down floor, 5 stations, tables, Aling Nena movement, tap-queue input, timers, per-entity patience bars, and WebAudio SFX. |
-| HUD & Hero Overlays | **Rive** (`@rive-app/webgl2`) | 1–2 shared overlay canvases for the animated HUD bar, Rush/Fever meter, combo popups, dish-served bursts, title screen, upgrade shop, and end-of-day scoreboard. |
-
-> **WebGL Context Cap Rule:** Never instantiate a separate Rive canvas per customer, table, or dish (browsers cap active WebGL contexts around ~16 in Chrome). Keep all world entities inside Phaser 4 and drive Rive through the typed bridge in `src/rive/RiveHudBridge.ts`.
-
-## Quick Start
+## Run
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the local Vite URL (default `http://localhost:5173`). Click or tap any station, serving counter, basurahan, or dining table to queue movement and test interactions with Aling Nena.
-
-### Typecheck & Production Build
+Open the Vite URL (default `http://localhost:5173`).
 
 ```bash
 npm run typecheck
@@ -34,55 +22,64 @@ npm run build
 npm run preview
 ```
 
-## Connecting & Pushing to GitHub
+Progress is saved in `localStorage` under `manila-rush-save-v1` (day, bank, upgrades, stars, mute). **Continue** picks up the day brief, the upgrade shop, or the fiesta ending.
 
-This repo is pre-configured for `ardzenn/manila-rush`:
+## How to play
 
-```bash
-git remote add origin https://github.com/ardzenn/manila-rush.git
-git push -u origin main
-```
+Each day is a timed shift. Clear the **1-star peso quota** when the bell rings for a pass, and push for 2 or 3 stars. **Three walk-outs** close the carinderia immediately. Between days, spend the bank in the upgrade shop. Day 5 is the barangay fiesta.
 
-*(If `origin` is already configured, run `git push -u origin main` directly.)*
+| Day | Theme | New dishes | New guests | 1★ / 2★ / 3★ |
+| --- | --- | --- | --- | --- |
+| 1 | Soft Opening | Tapsilog, Pork Adobo with Rice, Sago't Gulaman | Estudyante, Jeepney Driver | ₱450 / ₱650 / ₱850 |
+| 2 | Merienda Crowd | Lumpiang Shanghai, Pancit Canton | Office Worker | ₱650 / ₱900 / ₱1,150 |
+| 3 | Rainy Lunch | Sinigang na Baboy | Tita / Lola | ₱850 / ₱1,150 / ₱1,450 |
+| 4 | Street Smoke | Pork BBQ | Balikbayan | ₱1,100 / ₱1,450 / ₱1,800 |
+| 5 | Barangay Fiesta | Halo-Halo Special | Everyone | ₱1,400 / ₱1,850 / ₱2,300 |
 
-## Project Structure
+### Controls
+
+- **Seat:** tap an open table for the next guest; tap a guest then a table; tap a selected guest again to auto-seat; or drag a guest onto a table.
+- **Order:** after a short browse, tap the table. Aling Nena walks over and starts the wait for food.
+- **Cook:** tap a station. If it makes more than one dish, pick from the menu. She queues up to **3** taps — numbered markers show the path.
+- **Rice:** the rice cooker stays warm and does not burn. Tapsilog, Adobo, and Sinigang will not plate without a scoop.
+- **Baste:** when the Ihawan flashes **BASTE!**, tap it. Miss it and the BBQ comes out overcooked.
+- **Serve:** walk to the table with the matching dish. Two dishes in one trip is **Sabay Serve (+₱25)**.
+- **Malapit na po!:** once per guest, the button (or an empty-handed tap) pauses their patience for 3 seconds.
+- **Clean:** after they pay, tap the dirty table before the next guest can sit.
+- **Trash:** burnt food and melted Halo-Halo go in the Basurahan for **−₱20**.
+- **Pause / sound / restart** sit on the shift bar. `Esc` pauses. `M` mutes.
+
+### Combos
+
+Repeat the same kind of action — seat, cook, serve, or clean.
+
+| Chain | Bonus |
+| --- | --- |
+| 2× | +₱15 |
+| 3× | +₱35 |
+| 4× | +₱60 |
+| 5× | +₱100 and **Fever** (5s, all patience frozen, tips doubled) |
+
+Tips follow hearts: 4–5 hearts pay the full rate, 2–3 pay half, 1 pays none. Jeepney drivers also leave a ₱15 rush bonus. Office workers add ₱20 when both plates arrive within 4 seconds. Tita / Lola loses two hearts on a wrong or overcooked plate.
+
+### Upgrades
+
+All nine shop upgrades change the kitchen: turbo rice (2.5s, 8 scoops), fast tsinelas (+25% walk speed), a third counter slot, a non-stick second kawali (and +3s before food burns), an electric ice shaver (Halo-Halo in 2s), fan and decor (+20% patience), a double grill, a jumbo kaldero (6 servings), and the 4th table (also opens on its own from Day 4).
+
+## Rive HUD
+
+Keep a single overlay canvas. Expected state machine: `HUD_StateMachine`, with number inputs `day`, `timeRemainingSec`, `pesos`, `walkoutStrikes`, `comboCount`, `rushWaveIndex`, boolean `feverActive`, and triggers `onComboPop`, `onDishServed`, `onShiftEnd`. See `public/assets/rive/README.md`.
+
+## Project layout
 
 ```text
-manila-rush/
-├── README.md
-├── docs/
-│   └── GAME_DESIGN.md          # Markdown mirror of the Manila Rush blueprint
-├── public/
-│   └── assets/
-│       ├── audio/              # ElevenLabs SFX, BGM loops, Tagalog voice barks
-│       ├── rive/               # hud.riv, title.riv, scoreboard.riv
-│       └── sprites/            # Top-down carinderia art & dish atlases
-├── src/
-│   ├── main.ts                 # Initializes Phaser 4 + RiveHudBridge
-│   ├── types/game.ts           # Shared domain types & Phaser <-> Rive event contract
-│   ├── data/
-│   │   ├── menu.ts             # 8 Filipino dishes (Days 1-5)
-│   │   ├── stations.ts         # 5 cooking stations + counter & basurahan
-│   │   ├── customers.ts        # 5 Filipino customer archetypes
-│   │   └── days.ts             # 5-day schedules, quotas & 9 shop upgrades
-│   ├── entities/
-│   │   └── AlingNena.ts        # Playable character, 2-hand tray, 3-action tap queue
-│   ├── systems/
-│   │   ├── OrderSystem.ts      # Order matching, combos, Fever, quota & strikes
-│   │   └── TimerSystem.ts      # Station cook/burn timers & customer patience ticks
-│   ├── scenes/
-│   │   └── KitchenScene.ts     # 2D top-down Phaser 4 carinderia playfield
-│   └── rive/
-│       └── RiveHudBridge.ts    # Typed Phaser <-> Rive overlay bridge w/ DOM fallback
-├── index.html
-├── package.json
-├── tsconfig.json
-└── vite.config.ts
+src/
+  main.ts                 Boot Phaser, the DOM shell, and the Rive bridge
+  game/director.ts        5-day flow, save, shop, pause
+  scenes/KitchenScene.ts  Top-down carinderia simulation
+  entities/               Aling Nena and guests
+  systems/                Orders, timers, audio, save, waves, upgrades
+  data/                   Menu, stations, customers, days
+  rive/RiveHudBridge.ts   Phaser ↔ Rive contract + DOM HUD
+  ui/GameShell.ts         Title, brief, scoreboard, shop, victory
 ```
-
-## Planned Asset & Docs Pipeline (Connected Tools)
-
-- **Higgsfield (2D Art & Visual Concepts):** Warm carinderia color palettes, top-down dish icons, Aling Nena & customer portraits, and title key art before packing sprite atlases into `public/assets/sprites/`.
-- **ElevenLabs (SFX, Music & Tagalog Voice Barks):** Kawali sizzles, rice cooker dings, jeepney horns, upbeat acoustic BGM loops, and Tagalog/Taglish barks (*"Order up!"*, *"Malapit na po!"*, *"Bayad po!"*, *"Salamat po!"*) exported into `public/assets/audio/`.
-- **Notion (Production & Balancing):** Prototype milestones, playtest bug triage, and live tuning tables for cook times, patience curves, and upgrade costs.
-- **GitHub (`ardzenn/manila-rush`):** Version control, PR reviews, and CI build verification.

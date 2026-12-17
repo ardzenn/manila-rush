@@ -23,4 +23,4 @@ Default state machine name: `HUD_StateMachine` (configurable in `src/rive/RiveHu
 | `onDishServed` | Trigger | `DISH_SERVED_HERO` event |
 | `onShiftEnd` | Trigger | `SHIFT_END` event |
 
-When `hud.riv` is absent, `RiveHudBridge` automatically falls back to the built-in HTML HUD overlay so the prototype runs cleanly out of the box.
+When `hud.riv` is absent, `RiveHudBridge` stays on the built-in HTML HUD and does not request the file (a missing asset would print a 404 in the browser console). After you add `public/assets/rive/hud.riv`, opt in by setting `data-rive-hud="present"` on the `<html>` tag.
