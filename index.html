@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Manila Rush — Filipino Carinderia Prototype</title>
+    <style>
+      :root {
+        --warm-bg: #1e1612;
+        --amber: #f59e0b;
+        --cream: #fff7ed;
+        --cocoa: #3b2618;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--warm-bg);
+        color: var(--cream);
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        touch-action: manipulation;
+        user-select: none;
+      }
+
+      #app {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      #game-root {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      /* Single shared Rive HUD overlay canvas (respects Chrome's ~16 WebGL context cap) */
+      #rive-hud-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 12px 16px;
+        z-index: 10;
+      }
+
+      #rive-hud-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+
+      /* Graceful DOM fallback HUD when public/assets/rive/hud.riv is not yet added */
+      #hud-fallback {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 16px;
+        border-radius: 12px;
+        background: rgba(30, 22, 18, 0.84);
+        border: 1px solid rgba(245, 158, 11, 0.45);
+        backdrop-filter: blur(6px);
+        pointer-events: auto;
+        font-size: 14px;
+      }
+
+      #hud-fallback .brand {
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        color: var(--amber);
+      }
+
+      #hud-fallback .metrics {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      #hud-fallback .pill {
+        background: rgba(255, 247, 237, 0.08);
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #hud-fallback .fever {
+        background: #dc2626;
+        color: #fff;
+        font-weight: 700;
+      }
+
+      #hud-toast {
+        align-self: center;
+        margin-bottom: 12px;
+        padding: 8px 16px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.92);
+        color: #1e1612;
+        font-weight: 700;
+        font-size: 14px;
+        opacity: 0;
+        transform: translateY(8px);
+        transition: opacity 0.2s ease, transform 0.2s ease;
+        pointer-events: none;
+      }
+
+      #hud-toast.visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="game-root"></div>
+      <div id="rive-hud-layer">
+        <canvas id="rive-hud-canvas"></canvas>
+        <div id="hud-fallback" aria-label="Manila Rush HUD">
+          <div class="brand">MANILA RUSH</div>
+          <div class="metrics">
+            <span class="pill" id="hud-day">Day 1</span>
+            <span class="pill" id="hud-clock">2:00</span>
+            <span class="pill" id="hud-pesos">₱0 / ₱450</span>
+            <span class="pill" id="hud-strikes">Strikes: 0/3</span>
+            <span class="pill" id="hud-combo">Combo: 0x</span>
+            <span class="pill" id="hud-rive-mode">HUD: Fallback (add hud.riv)</span>
+          </div>
+        </div>
+        <div id="hud-toast"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
