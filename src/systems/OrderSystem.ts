@@ -25,16 +25,36 @@ const COMBO_BONUSES: Record<number, number> = {
 
 export interface ServeResult {
   matchedDishes: DishId[];
+  matchedQualities: Array<"perfect" | "overcooked">;
   wrongDish: boolean;
   orderCompleted: boolean;
   sabayServeBonus: number;
   comboBonus: number;
+  comboCount: number;
   feverTriggered: boolean;
 }
 
+export interface PaymentResult {
+  basePesos: number;
+  tipPesos: number;
+  totalPesos: number;
+  officeBonus: number;
+}
+
+export interface ShiftStats {
+  tips: number;
+  comboBonus: number;
+  sabayCount: number;
+  maxCombo: number;
+  walkouts: number;
+  dishesServed: number;
+  trashCount: number;
+}
+
 /**
- * Manages order generation, 2-hand tray matching, action-chaining combos,
- * Fever triggers, daily Peso quota, and 3-strike walk-out fail states.
+ * Orders, tray matching, Sabay Serve, action-chain combos, Fever, quota, and strikes.
+ * Combo bonuses are paid once per threshold (2x, 3x, 4x, 5x) in a single chain.
+ * Reaching 5x starts (or refreshes) a 5 second patience freeze.
  */
 export class OrderSystem {
   private orderSeq = 0;
@@ -44,6 +64,13 @@ export class OrderSystem {
   private comboCount = 0;
   private comboAction: ComboActionKind | null = null;
   private feverRemainingSec = 0;
+  private tips = 0;
+  private comboBonusTotal = 0;
+  private sabayCount = 0;
+  private maxCombo = 0;
+  private walkouts = 0;
+  private dishesServed = 0;
+  private trashCount = 0;
 
   constructor(day = 1) {
     this.day = day;
@@ -57,12 +84,32 @@ export class OrderSystem {
     return this.walkoutStrikes;
   }
 
+  get combo(): number {
+    return this.comboCount;
+  }
+
+  get comboKind(): ComboActionKind | null {
+    return this.comboAction;
+  }
+
   get isFeverActive(): boolean {
     return this.feverRemainingSec > 0;
   }
 
   get isFailedByStrikes(): boolean {
     return this.walkoutStrikes >= MAX_WALKOUT_STRIKES;
+  }
+
+  stats(): ShiftStats {
+    return {
+      tips: this.tips,
+      comboBonus: this.comboBonusTotal,
+      sabayCount: this.sabayCount,
+      maxCombo: this.maxCombo,
+      walkouts: this.walkouts,
+      dishesServed: this.dishesServed,
+      trashCount: this.trashCount,
+    };
   }
 
   resetForDay(day: number): void {
@@ -72,6 +119,14 @@ export class OrderSystem {
     this.comboCount = 0;
     this.comboAction = null;
     this.feverRemainingSec = 0;
+    this.tips = 0;
+    this.comboBonusTotal = 0;
+    this.sabayCount = 0;
+    this.maxCombo = 0;
+    this.walkouts = 0;
+    this.dishesServed = 0;
+    this.trashCount = 0;
+    this.orderSeq = 0;
   }
 
   tickFever(deltaSec: number): void {
@@ -80,25 +135,21 @@ export class OrderSystem {
     }
   }
 
-  createOrder(
-    tableId: number,
-    archetypeId: CustomerArchetypeId,
-    nowSec: number
-  ): CustomerOrder {
+  createOrder(tableId: number, archetypeId: CustomerArchetypeId, nowSec: number): CustomerOrder {
     const archetype = CUSTOMER_ARCHETYPES[archetypeId];
-    const unlocked = getUnlockedDishesForDay(this.day).map((d) => d.id);
-    const pool = archetype.preferredDishes.filter((id) => unlocked.includes(id));
-    const effectivePool = pool.length > 0 ? pool : unlocked;
-
-    const sizeSpan = archetype.maxOrderSize - archetype.minOrderSize + 1;
-    const itemCount =
-      archetype.minOrderSize + Math.floor(Math.random() * Math.max(1, sizeSpan));
-
-    const items = Array.from({ length: itemCount }, (_, idx) => {
-      const dishId = effectivePool[(this.orderSeq + idx) % effectivePool.length];
-      return { dishId, delivered: false };
-    });
-
+    const unlocked = getUnlockedDishesForDay(this.day).map((dish) => dish.id);
+    const preferred = archetype.preferredDishes.filter((id) => unlocked.includes(id));
+    const pool = [...(preferred.length > 0 ? preferred : unlocked)];
+    const span = archetype.maxOrderSize - archetype.minOrderSize + 1;
+    const itemCount = archetype.minOrderSize + Math.floor(Math.random() * Math.max(1, span));
+    const items: CustomerOrder["items"] = [];
+    const bag = [...pool];
+    for (let index = 0; index < itemCount; index += 1) {
+      if (bag.length === 0) bag.push(...pool);
+      const pick = Math.floor(Math.random() * bag.length);
+      const dishId = bag.splice(pick, 1)[0];
+      items.push({ dishId, delivered: false });
+    }
     this.orderSeq += 1;
     return {
       id: `ord-${this.day}-${this.orderSeq}`,
@@ -110,93 +161,103 @@ export class OrderSystem {
     };
   }
 
-  /**
-   * Matches Aling Nena's carried tray items against a table's active order.
-   * Supports delivering 1 or 2 matching items in a single trip (Sabay Serve bonus).
-   */
-  attemptServe(
-    order: CustomerOrder,
-    trayItems: TrayItem[],
-    nowSec: number
-  ): ServeResult {
+  attemptServe(order: CustomerOrder, trayItems: TrayItem[], nowSec: number): ServeResult {
     const matchedDishes: DishId[] = [];
-    const remainingBefore = order.items.filter((i) => !i.delivered).length;
+    const matchedQualities: Array<"perfect" | "overcooked"> = [];
+    const servable = trayItems.filter((item) => item.quality !== "burnt");
 
-    for (const carried of trayItems) {
-      if (carried.quality === "burnt") continue;
-      const needed = order.items.find(
-        (item) => !item.delivered && item.dishId === carried.dishId
-      );
-      if (needed) {
-        needed.delivered = true;
-        needed.deliveredAtSec = nowSec;
-        matchedDishes.push(carried.dishId);
-      }
+    for (const carried of servable) {
+      const needed = order.items.find((item) => !item.delivered && item.dishId === carried.dishId);
+      if (!needed) continue;
+      const quality = carried.quality === "overcooked" ? "overcooked" : "perfect";
+      needed.delivered = true;
+      needed.deliveredAtSec = nowSec;
+      needed.quality = quality;
+      matchedDishes.push(carried.dishId);
+      matchedQualities.push(quality);
     }
 
     if (matchedDishes.length === 0) {
-      this.resetCombo();
+      if (servable.length > 0) this.resetCombo();
       return {
-        matchedDishes: [],
-        wrongDish: trayItems.length > 0,
+        matchedDishes,
+        matchedQualities,
+        wrongDish: servable.length > 0,
         orderCompleted: false,
         sabayServeBonus: 0,
         comboBonus: 0,
+        comboCount: this.comboCount,
         feverTriggered: false,
       };
     }
 
-    const allDelivered = order.items.every((i) => i.delivered);
+    const allDelivered = order.items.every((item) => item.delivered);
     order.completed = allDelivered;
+    this.dishesServed += matchedDishes.length;
 
-    // Sabay Serve Bonus: delivering all items of a multi-dish order in one two-handed trip
-    const sabayServeBonus =
-      allDelivered && order.items.length >= 2 && matchedDishes.length === remainingBefore
-        ? SABAY_SERVE_BONUS_PESOS
-        : 0;
-    if (sabayServeBonus > 0) {
+    let sabayServeBonus = 0;
+    if (matchedDishes.length >= 2) {
+      sabayServeBonus = SABAY_SERVE_BONUS_PESOS;
       this.pesos += sabayServeBonus;
+      this.sabayCount += 1;
     }
 
-    const { bonusPesos, feverTriggered } = this.recordComboAction("serve");
+    let comboBonus = 0;
+    let feverTriggered = false;
+    for (let i = 0; i < matchedDishes.length; i += 1) {
+      const step = this.recordComboAction("serve");
+      comboBonus += step.bonusPesos;
+      feverTriggered = feverTriggered || step.feverTriggered;
+    }
 
     return {
       matchedDishes,
+      matchedQualities,
       wrongDish: false,
       orderCompleted: allDelivered,
       sabayServeBonus,
-      comboBonus: bonusPesos,
+      comboBonus,
+      comboCount: this.comboCount,
       feverTriggered,
     };
   }
 
-  /**
-   * Calculates dish subtotal + heart-based tip when a customer finishes eating.
-   */
   collectPayment(
     order: CustomerOrder,
     heartsRemaining: number,
-    maxHearts: number
-  ): { basePesos: number; tipPesos: number; totalPesos: number } {
+    maxHearts: number,
+    feverActive: boolean
+  ): PaymentResult {
     const archetype = CUSTOMER_ARCHETYPES[order.archetypeId];
-    const basePesos = order.items.reduce(
-      (sum, item) => sum + MENU_DISHES[item.dishId].pricePesos,
-      0
-    );
-
+    const basePesos = order.items.reduce((sum, item) => sum + MENU_DISHES[item.dishId].pricePesos, 0);
+    const fullHeartLine = Math.max(4, maxHearts - 1);
     let tipMultiplier = 0;
-    if (heartsRemaining >= Math.max(4, maxHearts - 1)) {
-      tipMultiplier = 1;
-    } else if (heartsRemaining >= 2) {
-      tipMultiplier = 0.5;
+    if (heartsRemaining >= fullHeartLine) tipMultiplier = 1;
+    else if (heartsRemaining >= 2) tipMultiplier = 0.5;
+
+    let tipPesos = Math.round(basePesos * archetype.baseTipRate * tipMultiplier);
+    const overcooked = order.items.some((item) => item.quality === "overcooked");
+    if (overcooked) tipPesos = Math.round(tipPesos * 0.5);
+
+    let officeBonus = 0;
+    if (order.archetypeId === "office_worker" && order.items.length >= 2) {
+      const times = order.items
+        .map((item) => item.deliveredAtSec)
+        .filter((value): value is number => typeof value === "number");
+      if (times.length >= 2 && Math.max(...times) - Math.min(...times) <= 4) {
+        officeBonus = 20;
+        tipPesos += officeBonus;
+      }
     }
 
+    if (feverActive) tipPesos *= 2;
     const rushBonus = archetype.rushBonusPesos ?? 0;
-    const tipPesos = Math.round(basePesos * archetype.baseTipRate * tipMultiplier) + rushBonus;
+    tipPesos += rushBonus;
+
     const totalPesos = basePesos + tipPesos;
     this.pesos += totalPesos;
-
-    return { basePesos, tipPesos, totalPesos };
+    this.tips += tipPesos;
+    return { basePesos, tipPesos, totalPesos, officeBonus };
   }
 
   recordComboAction(action: ComboActionKind): {
@@ -204,17 +265,17 @@ export class OrderSystem {
     bonusPesos: number;
     feverTriggered: boolean;
   } {
-    if (this.comboAction === action) {
-      this.comboCount += 1;
-    } else {
+    if (this.comboAction === action) this.comboCount += 1;
+    else {
       this.comboAction = action;
       this.comboCount = 1;
     }
+    if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
 
-    const cappedKey = Math.min(5, this.comboCount);
-    const bonusPesos = COMBO_BONUSES[cappedKey] ?? 0;
+    const bonusPesos = COMBO_BONUSES[this.comboCount] ?? 0;
     if (bonusPesos > 0) {
       this.pesos += bonusPesos;
+      this.comboBonusTotal += bonusPesos;
     }
 
     let feverTriggered = false;
@@ -222,7 +283,6 @@ export class OrderSystem {
       this.feverRemainingSec = FEVER_FREEZE_SEC;
       feverTriggered = true;
     }
-
     return { comboCount: this.comboCount, bonusPesos, feverTriggered };
   }
 
@@ -233,10 +293,12 @@ export class OrderSystem {
 
   applyTrashPenalty(): void {
     this.pesos = Math.max(0, this.pesos - TRASH_PENALTY_PESOS);
+    this.trashCount += 1;
   }
 
   recordWalkoutStrike(): number {
     this.walkoutStrikes = Math.min(MAX_WALKOUT_STRIKES, this.walkoutStrikes + 1);
+    this.walkouts += 1;
     this.resetCombo();
     return this.walkoutStrikes;
   }
@@ -249,7 +311,11 @@ export class OrderSystem {
     return 0;
   }
 
-  buildHudSnapshot(timeRemainingSec: number, rushWave: RushWaveKind): HudSnapshot {
+  buildHudSnapshot(
+    timeRemainingSec: number,
+    rushWave: RushWaveKind,
+    extras: Pick<HudSnapshot, "theme" | "bankPesos" | "hint" | "orders" | "tray" | "queueCount" | "statusLine">
+  ): HudSnapshot {
     return {
       day: this.day,
       timeRemainingSec: Math.max(0, Math.ceil(timeRemainingSec)),
@@ -260,6 +326,7 @@ export class OrderSystem {
       comboAction: this.comboAction,
       feverActive: this.isFeverActive,
       rushWave,
+      ...extras,
     };
   }
 }

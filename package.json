@@ -1,6 +1,6 @@
 {
   "name": "manila-rush",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Manila Rush — A browser-based 2D top-down Filipino carinderia time-management game built with Phaser 4 and Rive.",
   "type": "module",

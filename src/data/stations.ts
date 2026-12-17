@@ -38,7 +38,7 @@ export const STATIONS: Record<StationId, StationDefinition> = {
       id: "second_kawali_burner",
       name: "2nd Kawali Burner",
       costPesos: 180,
-      description: "Adds a second wok burner to relieve Day 2+ frying bottlenecks.",
+      description: "Non-stick second burner: cook two kawali dishes at once, and fried food takes 3s longer to burn.",
     },
     color: 0xf97316,
   },

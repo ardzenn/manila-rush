@@ -1,24 +1,57 @@
 import { MENU_DISHES } from "../data/menu";
 import { STATIONS } from "../data/stations";
 import type {
+  CookSlot,
   CustomerRuntime,
   DishId,
   StationId,
   StationRuntime,
 } from "../types/game";
+import type { KitchenModifiers } from "./modifiers";
+
+export interface PickupResult {
+  dishId: DishId;
+  quality: "perfect" | "overcooked" | "burnt";
+  missedBaste: boolean;
+}
 
 export interface TimerTickCallbacks {
-  onStationReady?: (station: StationRuntime) => void;
-  onStationBasteCue?: (station: StationRuntime) => void;
-  onStationBurnt?: (station: StationRuntime) => void;
-  onCustomerReadyToOrder?: (customer: CustomerRuntime) => void;
+  onStationReady?: (stationId: StationId, slot: CookSlot) => void;
+  onStationBasteCue?: (stationId: StationId, slot: CookSlot) => void;
+  onStationBurnt?: (stationId: StationId, slot: CookSlot) => void;
+  onBasteMissed?: (stationId: StationId) => void;
+  onRiceReady?: () => void;
+  onCustomerOrderReady?: (customer: CustomerRuntime) => void;
   onCustomerFinishedEating?: (customer: CustomerRuntime) => void;
   onCustomerWalkout?: (customer: CustomerRuntime) => void;
 }
 
+export interface CookStart {
+  cookSec: number;
+  servings: number;
+  burnAtSec: number | null;
+  overcookedAtSec: number | null;
+}
+
+function emptySlot(): CookSlot {
+  return {
+    state: "idle",
+    activeDishId: null,
+    elapsedSec: 0,
+    targetCookSec: 1,
+    needsBaste: false,
+    basted: false,
+    missedBaste: false,
+    servingsRemaining: 0,
+    burnAtSec: null,
+    overcookedAtSec: null,
+  };
+}
+
 /**
- * Fixed-timestep timer engine for cooking stations (Idle -> Cooking -> Ready -> Overcooked -> Burnt)
- * and customer patience / browsing / eating timers.
+ * Cooking + customer timers.
+ * Stations run Idle → Cooking → Ready → Overcooked → Burnt.
+ * Rice stays warm. Ihawan raises a baste cue mid-cook.
  */
 export class TimerSystem {
   readonly stations = new Map<StationId, StationRuntime>();
@@ -27,89 +60,125 @@ export class TimerSystem {
     for (const stationId of Object.keys(STATIONS) as StationId[]) {
       this.stations.set(stationId, {
         stationId,
-        state: "idle",
-        activeDishId: null,
-        elapsedSec: 0,
-        targetCookSec: STATIONS[stationId].defaultCookTimeSec,
-        servingsRemaining: 0,
-        needsBaste: false,
-        basted: false,
+        slots: [emptySlot()],
+        riceState: "idle",
+        riceElapsed: 0,
+        riceTarget: 4,
+        riceScoops: 0,
+        riceScoopMax: 6,
       });
     }
   }
 
-  startCooking(stationId: StationId, dishId: DishId): boolean {
-    const runtime = this.stations.get(stationId);
-    if (!runtime || runtime.state !== "idle") return false;
+  configure(mods: KitchenModifiers): void {
+    const rice = this.stations.get("rice_cooker");
+    if (rice) {
+      rice.riceTarget = mods.riceCookSec;
+      rice.riceScoopMax = mods.riceScoops;
+    }
+    this.setSlotCount("kawali", mods.kawaliSlots);
+    this.setSlotCount("ihawan", mods.grillSlots);
+  }
 
-    const stationDef = STATIONS[stationId];
-    const dishDef = MENU_DISHES[dishId];
+  setSlotCount(stationId: StationId, count: number): void {
+    const station = this.stations.get(stationId);
+    if (!station) return;
+    while (station.slots.length < count) station.slots.push(emptySlot());
+    if (station.slots.length > count) station.slots.length = count;
+  }
 
-    runtime.state = "cooking";
-    runtime.activeDishId = dishId;
-    runtime.elapsedSec = 0;
-    runtime.targetCookSec = stationDef.isBatchStation
-      ? dishDef.batchCookTimeSec ?? stationDef.defaultCookTimeSec
-      : dishDef.cookTimeSec;
-    runtime.servingsRemaining = stationDef.batchServings ?? 1;
-    runtime.needsBaste = false;
-    runtime.basted = false;
+  startRice(): boolean {
+    const rice = this.stations.get("rice_cooker");
+    if (!rice || rice.riceState === "cooking" || rice.riceScoops > 0) return false;
+    rice.riceState = "cooking";
+    rice.riceElapsed = 0;
     return true;
   }
 
-  basteStation(stationId: StationId): boolean {
-    const runtime = this.stations.get(stationId);
-    if (!runtime || !runtime.needsBaste) return false;
-    runtime.needsBaste = false;
-    runtime.basted = true;
+  consumeRiceScoop(): boolean {
+    const rice = this.stations.get("rice_cooker");
+    if (!rice || rice.riceScoops <= 0) return false;
+    rice.riceScoops -= 1;
+    if (rice.riceScoops === 0) rice.riceState = "idle";
     return true;
   }
 
-  takeServing(stationId: StationId): {
-    dishId: DishId;
-    quality: "perfect" | "overcooked" | "burnt";
-  } | null {
-    const runtime = this.stations.get(stationId);
-    if (
-      !runtime ||
-      !runtime.activeDishId ||
-      (runtime.state !== "ready" &&
-        runtime.state !== "overcooked" &&
-        runtime.state !== "burnt")
-    ) {
-      return null;
-    }
-
-    const dishId = runtime.activeDishId;
-    const quality =
-      runtime.state === "burnt"
-        ? "burnt"
-        : runtime.state === "overcooked"
-          ? "overcooked"
-          : "perfect";
-
-    runtime.servingsRemaining = Math.max(0, runtime.servingsRemaining - 1);
-    if (runtime.servingsRemaining === 0 || runtime.state === "burnt") {
-      this.resetStation(stationId);
-    }
-
-    return { dishId, quality };
+  riceScoops(): number {
+    return this.stations.get("rice_cooker")?.riceScoops ?? 0;
   }
 
-  resetStation(stationId: StationId): void {
-    const runtime = this.stations.get(stationId);
-    if (!runtime) return;
-    runtime.state = "idle";
-    runtime.activeDishId = null;
-    runtime.elapsedSec = 0;
-    runtime.servingsRemaining = 0;
-    runtime.needsBaste = false;
-    runtime.basted = false;
+  hasIdleSlot(stationId: StationId): boolean {
+    return this.stations.get(stationId)?.slots.some((slot) => slot.state === "idle") ?? false;
   }
 
-  /**
-   * "Malapit na po!" quick reassure tap or serving a drink first pauses patience drain for 3s.
-   */
+  needsBaste(stationId: StationId): boolean {
+    return this.stations.get(stationId)?.slots.some((slot) => slot.needsBaste) ?? false;
+  }
+
+  startDish(stationId: StationId, dishId: DishId, spec: CookStart): boolean {
+    const station = this.stations.get(stationId);
+    const slot = station?.slots.find((entry) => entry.state === "idle");
+    if (!slot) return false;
+    slot.state = "cooking";
+    slot.activeDishId = dishId;
+    slot.elapsedSec = 0;
+    slot.targetCookSec = Math.max(0.4, spec.cookSec);
+    slot.needsBaste = false;
+    slot.basted = false;
+    slot.missedBaste = false;
+    slot.servingsRemaining = Math.max(1, spec.servings);
+    slot.burnAtSec = spec.burnAtSec;
+    slot.overcookedAtSec = spec.overcookedAtSec;
+    return true;
+  }
+
+  baste(stationId: StationId): boolean {
+    const slot = this.stations.get(stationId)?.slots.find((entry) => entry.needsBaste);
+    if (!slot) return false;
+    slot.needsBaste = false;
+    slot.basted = true;
+    return true;
+  }
+
+  pickup(stationId: StationId, prefer?: DishId): PickupResult | null {
+    const station = this.stations.get(stationId);
+    if (!station) return null;
+    const ready = station.slots.filter(
+      (slot) =>
+        slot.activeDishId &&
+        (slot.state === "ready" || slot.state === "overcooked" || slot.state === "burnt")
+    );
+    if (ready.length === 0) return null;
+    const servable = ready.filter((slot) => slot.state !== "burnt");
+    const pool = servable.length > 0 ? servable : ready;
+    const slot =
+      (prefer && pool.find((entry) => entry.activeDishId === prefer && entry.state !== "burnt")) ||
+      pool.find((entry) => entry.state === "ready") ||
+      pool.find((entry) => entry.state === "overcooked") ||
+      pool[0];
+    if (!slot?.activeDishId) return null;
+
+    const quality: PickupResult["quality"] =
+      slot.state === "burnt" ? "burnt" : slot.state === "overcooked" || slot.missedBaste ? "overcooked" : "perfect";
+    const result: PickupResult = {
+      dishId: slot.activeDishId,
+      quality,
+      missedBaste: slot.missedBaste,
+    };
+    slot.servingsRemaining = Math.max(0, slot.servingsRemaining - 1);
+    if (slot.servingsRemaining === 0 || slot.state === "burnt") {
+      Object.assign(slot, emptySlot());
+    }
+    return result;
+  }
+
+  discardBurnt(stationId: StationId): boolean {
+    const slot = this.stations.get(stationId)?.slots.find((entry) => entry.state === "burnt");
+    if (!slot) return false;
+    Object.assign(slot, emptySlot());
+    return true;
+  }
+
   pauseCustomerPatience(customer: CustomerRuntime, seconds = 3): void {
     customer.patiencePausedSec = Math.max(customer.patiencePausedSec, seconds);
   }
@@ -120,55 +189,68 @@ export class TimerSystem {
     feverFreezeActive: boolean,
     callbacks: TimerTickCallbacks = {}
   ): void {
-    this.tickStations(deltaSec, callbacks);
+    this.tickRice(deltaSec, callbacks);
+    this.tickSlots(deltaSec, callbacks);
     this.tickCustomers(deltaSec, customers, feverFreezeActive, callbacks);
   }
 
-  private tickStations(deltaSec: number, callbacks: TimerTickCallbacks): void {
-    for (const runtime of this.stations.values()) {
-      if (runtime.state === "idle" || runtime.state === "burnt") continue;
+  private tickRice(deltaSec: number, callbacks: TimerTickCallbacks): void {
+    const rice = this.stations.get("rice_cooker");
+    if (!rice || rice.riceState !== "cooking") return;
+    rice.riceElapsed += deltaSec;
+    if (rice.riceElapsed >= rice.riceTarget) {
+      rice.riceState = "ready";
+      rice.riceScoops = rice.riceScoopMax;
+      rice.riceElapsed = rice.riceTarget;
+      callbacks.onRiceReady?.();
+    }
+  }
 
-      const stationDef = STATIONS[runtime.stationId];
-      const dishDef = runtime.activeDishId ? MENU_DISHES[runtime.activeDishId] : null;
-      runtime.elapsedSec += deltaSec;
+  private tickSlots(deltaSec: number, callbacks: TimerTickCallbacks): void {
+    for (const station of this.stations.values()) {
+      for (const slot of station.slots) {
+        if (slot.state === "idle" || slot.state === "burnt") continue;
+        const dish = slot.activeDishId ? MENU_DISHES[slot.activeDishId] : null;
+        slot.elapsedSec += deltaSec;
 
-      if (runtime.state === "cooking") {
+        if (slot.state === "cooking") {
+          if (
+            dish?.basteCueAtSec &&
+            !slot.basted &&
+            !slot.missedBaste &&
+            !slot.needsBaste &&
+            slot.elapsedSec >= dish.basteCueAtSec
+          ) {
+            slot.needsBaste = true;
+            callbacks.onStationBasteCue?.(station.stationId, slot);
+          }
+          if (slot.needsBaste && dish?.basteCueAtSec && slot.elapsedSec >= dish.basteCueAtSec + 1.7) {
+            slot.needsBaste = false;
+            slot.missedBaste = true;
+            callbacks.onBasteMissed?.(station.stationId);
+          }
+          if (slot.elapsedSec >= slot.targetCookSec) {
+            if (dish?.basteCueAtSec && !slot.basted) slot.missedBaste = true;
+            slot.state = "ready";
+            slot.elapsedSec = 0;
+            slot.needsBaste = false;
+            callbacks.onStationReady?.(station.stationId, slot);
+          }
+          continue;
+        }
+
         if (
-          dishDef?.basteCueAtSec &&
-          !runtime.basted &&
-          !runtime.needsBaste &&
-          runtime.elapsedSec >= dishDef.basteCueAtSec
+          slot.state === "ready" &&
+          slot.overcookedAtSec !== null &&
+          slot.elapsedSec >= slot.overcookedAtSec
         ) {
-          runtime.needsBaste = true;
-          callbacks.onStationBasteCue?.(runtime);
+          slot.state = "overcooked";
         }
-
-        if (runtime.elapsedSec >= runtime.targetCookSec) {
-          runtime.state = "ready";
-          runtime.elapsedSec = 0;
-          callbacks.onStationReady?.(runtime);
+        if (slot.burnAtSec !== null && slot.elapsedSec >= slot.burnAtSec) {
+          slot.state = "burnt";
+          slot.needsBaste = false;
+          callbacks.onStationBurnt?.(station.stationId, slot);
         }
-        continue;
-      }
-
-      // Ready / Overcooked hold timers
-      const holdWindow = dishDef?.readyHoldSec ?? stationDef.readyHoldSec;
-      const burnAt =
-        runtime.stationId === "kaldero"
-          ? stationDef.burnAtSec
-          : holdWindow;
-
-      if (
-        runtime.state === "ready" &&
-        stationDef.overcookedAtSec !== undefined &&
-        runtime.elapsedSec >= stationDef.overcookedAtSec
-      ) {
-        runtime.state = "overcooked";
-      }
-
-      if (burnAt !== null && runtime.elapsedSec >= burnAt) {
-        runtime.state = "burnt";
-        callbacks.onStationBurnt?.(runtime);
       }
     }
   }
@@ -179,14 +261,14 @@ export class TimerSystem {
     feverFreezeActive: boolean,
     callbacks: TimerTickCallbacks
   ): void {
-    for (const customer of customers) {
+    for (const customer of [...customers]) {
       if (customer.phase === "walked_out" || customer.phase === "paying") continue;
 
       if (customer.phase === "browsing") {
         customer.eatRemainingSec -= deltaSec;
         if (customer.eatRemainingSec <= 0) {
-          customer.phase = "waiting_order";
-          callbacks.onCustomerReadyToOrder?.(customer);
+          customer.phase = "order_ready";
+          callbacks.onCustomerOrderReady?.(customer);
         }
         continue;
       }
@@ -200,17 +282,17 @@ export class TimerSystem {
         continue;
       }
 
-      // Queued or Waiting for Order -> patience ticks unless Fever or reassure pause is active
       if (feverFreezeActive) continue;
       if (customer.patiencePausedSec > 0) {
         customer.patiencePausedSec = Math.max(0, customer.patiencePausedSec - deltaSec);
         continue;
       }
 
-      customer.patienceSec = Math.max(0, customer.patienceSec - deltaSec);
-      const ratio = customer.patienceSec / customer.maxPatienceSec;
-      customer.hearts = Math.ceil(ratio * customer.maxHearts);
-
+      // The doorway is a little more forgiving than a seated table.
+      const drain = customer.phase === "queued" ? deltaSec * 0.55 : deltaSec;
+      customer.patienceSec = Math.max(0, customer.patienceSec - drain);
+      const ratio = customer.maxPatienceSec <= 0 ? 0 : customer.patienceSec / customer.maxPatienceSec;
+      customer.hearts = customer.patienceSec <= 0 ? 0 : Math.ceil(ratio * customer.maxHearts);
       if (customer.patienceSec <= 0) {
         customer.hearts = 0;
         customer.phase = "walked_out";

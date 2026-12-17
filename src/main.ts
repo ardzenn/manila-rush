@@ -1,54 +1,68 @@
 import Phaser from "phaser";
-import { RiveHudBridge } from "./rive/RiveHudBridge";
+import { GameDirector } from "./game/director";
 import { KitchenScene } from "./scenes/KitchenScene";
+import { RiveHudBridge } from "./rive/RiveHudBridge";
+import { GameShell } from "./ui/GameShell";
 
 const kitchenScene = new KitchenScene();
-
 const hudCanvas = document.getElementById("rive-hud-canvas") as HTMLCanvasElement | null;
-const hudBridge = new RiveHudBridge({
+
+const bridge = new RiveHudBridge({
   canvas: hudCanvas,
   rivAssetPath: "./assets/rive/hud.riv",
   stateMachineName: "HUD_StateMachine",
-  onCommand: (command) => {
-    switch (command.type) {
-      case "START_DAY":
-        kitchenScene.startDay(command.day);
-        break;
-      case "SET_PAUSED":
-        kitchenScene.setPaused(command.paused);
-        break;
-      case "RETRY_SHIFT":
-        kitchenScene.startDay(1);
-        break;
-      case "BUY_UPGRADE":
-        // Upgrade shop hook for between-day Rive overlay
-        break;
-    }
-  },
+  onCommand: (command) => director.handleCommand(command),
 });
 
-kitchenScene.setHudBridge(hudBridge);
-void hudBridge.init();
+const shell = new GameShell({
+  onNewGame: () => director.newGame(),
+  onContinue: () => director.continueGame(),
+  onHelp: () => director.help(),
+  onHelpBack: () => director.helpBack(),
+  onStartShift: () => director.beginShift(),
+  onBriefMenu: () => director.quitToTitle(),
+  onScoreNext: () => director.advanceFromScore(),
+  onScoreMenu: () => director.quitToTitle(),
+  onBuy: (id) => director.buy(id),
+  onShopNext: () => director.leaveShop(),
+  onVictoryAgain: () => director.playAgain(),
+  onVictoryMenu: () => director.quitToTitle(),
+  onRetry: () => director.beginShift(),
+  onOverMenu: () => director.quitToTitle(),
+  onPause: () => director.pause(),
+  onResume: () => director.resume(),
+  onRestart: () => director.restartDay(),
+  onQuit: () => director.quitToTitle(),
+  onToggleMute: () => director.toggleMute(),
+});
 
-const config: Phaser.Types.Core.GameConfig = {
+const director = new GameDirector(kitchenScene, bridge, shell);
+void bridge.init();
+director.start();
+
+const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: "game-root",
   width: 1280,
   height: 720,
-  backgroundColor: "#1e1612",
+  backgroundColor: "#2a1810",
+  banner: false,
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
   scene: [kitchenScene],
-};
+});
 
-const game = new Phaser.Game(config);
+if (import.meta.env.DEV) {
+  const devWindow = window as unknown as { __MANILA__?: unknown };
+  devWindow.__MANILA__ = { game, director, scene: kitchenScene };
+}
 
-// Clean up shared Rive overlay if Vite HMR reloads the entry module
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
-    hudBridge.destroy();
+    director.dispose();
+    bridge.destroy();
     game.destroy(true);
   });
 }

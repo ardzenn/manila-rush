@@ -1,25 +1,67 @@
 import Phaser from "phaser";
-import { CUSTOMER_ARCHETYPES, getUnlockedCustomersForDay } from "../data/customers";
+import { CUSTOMER_ARCHETYPES } from "../data/customers";
 import { getDayConfig } from "../data/days";
-import { getUnlockedDishesForDay, MENU_DISHES } from "../data/menu";
-import { BASURAHAN_CONFIG, SERVING_COUNTER_CONFIG, STATION_LIST } from "../data/stations";
+import { MENU_DISHES, dishShort } from "../data/menu";
+import { STATIONS, STATION_LIST } from "../data/stations";
 import { AlingNena } from "../entities/AlingNena";
-import type { RiveHudBridge } from "../rive/RiveHudBridge";
+import { CustomerActor } from "../entities/CustomerActor";
+import { makeDishGraphic } from "../graphics/art";
+import type { SceneHooks } from "../game/hooks";
 import { OrderSystem } from "../systems/OrderSystem";
+import { cookSpecFor, recipesForStation, type RecipeChoice } from "../systems/recipes";
 import { TimerSystem } from "../systems/TimerSystem";
+import type { KitchenModifiers } from "../systems/modifiers";
+import { resolveModifiers } from "../systems/modifiers";
+import { rollArchetype, spawnProfile } from "../systems/waves";
 import type {
+  CookSlot,
+  CustomerArchetypeId,
   CustomerRuntime,
+  DishId,
+  ShiftLaunch,
   StationId,
   TrayItem,
 } from "../types/game";
+import { formatClock, formatPeso, hexColor } from "../utils/format";
+import {
+  COUNTER_POS,
+  GAME_HEIGHT,
+  GAME_WIDTH,
+  NENA_START,
+  QUEUE_X,
+  QUEUE_Y,
+  STATION_H,
+  STATION_POS,
+  STATION_W,
+  TABLE_H,
+  TABLE_SLOTS,
+  TABLE_W,
+  TRASH_POS,
+} from "./layout";
+
+const FONT = "\"Noto Sans\", \"Segoe UI\", sans-serif";
+
+const GUEST_SHORT: Record<CustomerArchetypeId, string> = {
+  estudyante: "Estudyante",
+  jeepney_driver: "Driver",
+  office_worker: "Office",
+  tita_lola: "Tita",
+  balikbayan: "Balikbayan",
+};
+
+interface SlotBar {
+  fill: Phaser.GameObjects.Rectangle;
+  caption: Phaser.GameObjects.Text;
+}
 
 interface StationView {
   stationId: StationId;
   x: number;
   y: number;
-  box: Phaser.GameObjects.Rectangle;
-  statusText: Phaser.GameObjects.Text;
-  progressFill: Phaser.GameObjects.Rectangle;
+  card: Phaser.GameObjects.Rectangle;
+  status: Phaser.GameObjects.Text;
+  bars: SlotBar[];
+  baste: Phaser.GameObjects.Text;
 }
 
 interface TableView {
@@ -29,460 +71,555 @@ interface TableView {
   y: number;
   needsCleaning: boolean;
   occupant: CustomerRuntime | null;
-  tableShape: Phaser.GameObjects.Rectangle;
-  labelText: Phaser.GameObjects.Text;
-  orderText: Phaser.GameObjects.Text;
-  patienceFill: Phaser.GameObjects.Rectangle;
+  card: Phaser.GameObjects.Rectangle;
+  stains: Phaser.GameObjects.Graphics;
+  label: Phaser.GameObjects.Text;
+  patience: Phaser.GameObjects.Rectangle;
+  bubble: Phaser.GameObjects.Container;
+  bubbleSig: string;
+  reassure: Phaser.GameObjects.Text;
+}
+
+interface DragState {
+  id: string;
+  originX: number;
+  originY: number;
+  moved: boolean;
 }
 
 /**
- * 2D Top-Down Filipino Carinderia Playfield (Phaser 4).
- * Renders the tiled floor, 5 labeled cooking stations, serving counter,
- * basurahan, customer spawn queue, 4 dining tables, and Aling Nena.
+ * Top-down carinderia: seating, orders, five stations, tray service, and cleaning.
  */
 export class KitchenScene extends Phaser.Scene {
   static readonly KEY = "KitchenScene";
 
-  private bridge: RiveHudBridge | null = null;
-  private readonly orderSystem = new OrderSystem(1);
-  private readonly timerSystem = new TimerSystem();
-
-  private alingNena!: AlingNena;
+  private hooks: SceneHooks | null = null;
+  private launch: ShiftLaunch = { playing: false, day: 1, upgrades: [], bankPesos: 0 };
+  private mods: KitchenModifiers = resolveModifiers(1, []);
+  private orderSystem = new OrderSystem(1);
+  private timerSystem = new TimerSystem();
+  private alingNena: AlingNena | null = null;
+  private customers: CustomerRuntime[] = [];
+  private readonly actors = new Map<string, CustomerActor>();
   private readonly stationViews = new Map<StationId, StationView>();
-  private readonly tableViews: TableView[] = [];
-  private readonly customers: CustomerRuntime[] = [];
-  private readonly counterSlots: (TrayItem | null)[] = [null, null];
+  private tableViews: TableView[] = [];
+  private counterSlots: (TrayItem | null)[] = [];
+  private counterIcons: Phaser.GameObjects.Container[] = [];
+  private counterText: Phaser.GameObjects.Text | null = null;
+  private counterSig = "";
+  private recipeButtons: Phaser.GameObjects.GameObject[] = [];
+  private markers: Phaser.GameObjects.Graphics | null = null;
+  private markerLabels: Phaser.GameObjects.Text[] = [];
 
-  private queueCustomer: CustomerRuntime | null = null;
-  private queueBadge!: Phaser.GameObjects.Text;
-  private counterText!: Phaser.GameObjects.Text;
-
+  private simActive = false;
+  private paused = false;
+  private shiftEnded = false;
   private currentDay = 1;
   private shiftTimeRemainingSec = 120;
-  private shiftElapsedSec = 0;
-  private shiftEnded = false;
-  private paused = false;
+  private shiftElapsed = 0;
+  private spawnTimer = 0.4;
   private customerSeq = 0;
-  private spawnCooldownSec = 2;
-  private hudSyncAccumSec = 0;
+  private hudAcc = 0;
+  private steamAcc = 0;
+  private sizzleAcc = 0;
+  private feverOn = false;
+  private selectedCustomerId: string | null = null;
+  private drag: DragState | null = null;
 
   constructor() {
     super({ key: KitchenScene.KEY });
   }
 
-  setHudBridge(bridge: RiveHudBridge): void {
-    this.bridge = bridge;
+  setHooks(hooks: SceneHooks): void {
+    this.hooks = hooks;
   }
 
   setPaused(paused: boolean): void {
     this.paused = paused;
   }
 
-  startDay(day: number): void {
-    this.currentDay = day;
-    const cfg = getDayConfig(day);
-    this.shiftTimeRemainingSec = cfg.shiftDurationSec;
-    this.shiftElapsedSec = 0;
+  init(data?: Partial<ShiftLaunch>): void {
+    this.launch = {
+      playing: Boolean(data?.playing),
+      day: data?.day ?? 1,
+      upgrades: data?.upgrades ?? [],
+      bankPesos: data?.bankPesos ?? 0,
+    };
+    this.currentDay = this.launch.day;
+    this.mods = resolveModifiers(this.launch.day, this.launch.upgrades);
+    this.orderSystem = new OrderSystem(this.launch.day);
+    this.timerSystem = new TimerSystem();
+    this.timerSystem.configure(this.mods);
+    this.customers = [];
+    this.actors.clear();
+    this.stationViews.clear();
+    this.tableViews = [];
+    this.counterSlots = Array.from({ length: this.mods.counterSlots }, () => null);
+    this.counterIcons = [];
+    this.counterText = null;
+    this.counterSig = "";
+    this.recipeButtons = [];
+    this.markerLabels = [];
+    this.markers = null;
+    this.alingNena = null;
+    this.simActive = this.launch.playing;
+    this.paused = false;
     this.shiftEnded = false;
-    this.orderSystem.resetForDay(day);
-    this.emitHudSync();
+    this.shiftTimeRemainingSec = getDayConfig(this.launch.day).shiftDurationSec;
+    this.shiftElapsed = 0;
+    this.spawnTimer = 0.35;
+    this.customerSeq = 0;
+    this.hudAcc = 0;
+    this.steamAcc = 0;
+    this.sizzleAcc = 0;
+    this.feverOn = false;
+    this.selectedCustomerId = null;
+    this.drag = null;
   }
 
   create(): void {
-    const cfg = getDayConfig(this.currentDay);
-    this.shiftTimeRemainingSec = cfg.shiftDurationSec;
+    this.cameras.main.setBackgroundColor("#2a1810");
+    if (!this.simActive) return;
 
-    this.drawCarinderiaFloor();
-    this.createCookingStations();
-    this.createServingCounterAndBasurahan();
-    this.createCustomerSpawnZone();
-    this.createDiningTables(cfg.tableCount);
-
-    this.alingNena = new AlingNena(this, 640, 345);
+    this.drawFloor();
+    this.createStations();
+    this.createCounterAndTrash();
+    this.createTables();
+    this.createQueueBooth();
+    this.alingNena = new AlingNena(this, NENA_START.x, NENA_START.y);
+    this.alingNena.setSpeedMultiplier(this.mods.walkSpeedMultiplier);
+    this.markers = this.add.graphics().setDepth(140);
+    this.markerLabels = [0, 1, 2].map(() =>
+      this.add
+        .text(0, 0, "", {
+          fontFamily: FONT,
+          fontSize: "12px",
+          fontStyle: "bold",
+          color: "#431407",
+        })
+        .setOrigin(0.5)
+        .setDepth(141)
+        .setVisible(false)
+    );
 
     this.add
-      .text(
-        640,
-        694,
-        "Tap a Station to cook/pick up • Tap Entry Queue to seat • Tap Table to serve / clear • Tap Basurahan to trash (-₱20)",
-        {
-          fontFamily: "system-ui, sans-serif",
-          fontSize: "13px",
-          color: "#fed7aa",
-          backgroundColor: "#291c15dd",
-          padding: { x: 12, y: 5 },
-        }
-      )
-      .setOrigin(0.5);
+      .text(GAME_WIDTH / 2, GAME_HEIGHT - 16, "3 taps queued  ·  2 hands  ·  Basurahan −₱20  ·  5x chain = Fever", {
+        fontFamily: FONT,
+        fontSize: "12px",
+        color: "#fed7aa",
+      })
+      .setOrigin(0.5)
+      .setDepth(8);
 
-    // Spawn first guest quickly so the prototype feels alive immediately
-    this.spawnQueuedCustomer();
-    this.emitHudSync();
+    this.input.setTopOnly(true);
+    this.input.on("pointermove", this.onPointerMove);
+    this.input.on("pointerup", this.onPointerUp);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.input.off("pointermove", this.onPointerMove);
+      this.input.off("pointerup", this.onPointerUp);
+    });
+
+    this.spawnCustomer();
+    const dayLength = getDayConfig(this.currentDay).shiftDurationSec;
+    this.spawnTimer = spawnProfile(this.currentDay, 0, dayLength).intervalSec;
+    this.emitHud();
   }
 
   update(_time: number, deltaMs: number): void {
-    if (this.paused || this.shiftEnded) return;
+    if (!this.simActive || this.paused || this.shiftEnded || !this.alingNena || !this.hooks) return;
+    const delta = Math.min(deltaMs / 1000, 0.1);
+    this.shiftElapsed += delta;
+    this.shiftTimeRemainingSec = Math.max(0, this.shiftTimeRemainingSec - delta);
+    this.orderSystem.tickFever(delta);
+    this.alingNena.update(delta);
+    if (this.alingNena.consumeMelted()) {
+      this.hooks.audio.play("burn");
+      this.hooks.onToast("Halo-Halo melted on the tray! Dump it (−₱20).");
+    }
+    this.tickCounterMelt(delta);
 
-    const deltaSec = Math.min(deltaMs / 1000, 0.1);
-    this.shiftElapsedSec += deltaSec;
-    this.shiftTimeRemainingSec = Math.max(0, this.shiftTimeRemainingSec - deltaSec);
+    this.timerSystem.update(delta, this.customers, this.orderSystem.isFeverActive, {
+      onRiceReady: () => {
+        this.hooks?.audio.play("ding");
+        this.hooks?.onToast("Garlic rice is ready!");
+        this.burst(STATION_POS.rice_cooker.x, STATION_POS.rice_cooker.y, 0xfef3c7, 8);
+      },
+      onStationReady: (stationId, slot) => {
+        const name = slot.activeDishId ? dishShort(slot.activeDishId) : "Food";
+        this.hooks?.audio.play("ding");
+        this.hooks?.onToast(`${name} is ready to plate`);
+        const pos = STATION_POS[stationId];
+        this.burst(pos.x, pos.y, 0xfde68a, 8);
+      },
+      onStationBasteCue: (stationId) => {
+        this.hooks?.audio.play("baste");
+        this.hooks?.onToast("Ihawan: tap BASTE before it chars!");
+        const pos = STATION_POS[stationId];
+        this.float(pos.x, pos.y - 88, "BASTE!");
+      },
+      onBasteMissed: () => {
+        this.hooks?.onToast("Missed the baste — BBQ will come out overcooked.");
+      },
+      onStationBurnt: (stationId) => {
+        this.hooks?.audio.play("burn");
+        this.hooks?.onToast("Burnt! Scrap it into the Basurahan (−₱20).");
+        const pos = STATION_POS[stationId];
+        this.float(pos.x, pos.y, "Burnt!", "#fecaca");
+      },
+      onCustomerOrderReady: (customer) => {
+        if (customer.tableId == null || customer.order || this.shiftEnded) return;
+        customer.order = this.orderSystem.createOrder(
+          customer.tableId,
+          customer.archetypeId,
+          this.shiftElapsed
+        );
+        this.hooks?.audio.play("order");
+        this.floatAtCustomer(customer, "Ready to order!");
+      },
+      onCustomerFinishedEating: (customer) => this.payCustomer(customer),
+      onCustomerWalkout: (customer) => this.resolveWalkout(customer),
+    });
 
-    this.orderSystem.tickFever(deltaSec);
-    this.alingNena.update(deltaSec);
+    if (this.shiftEnded) return;
 
-    this.timerSystem.update(
-      deltaSec,
-      this.customers,
-      this.orderSystem.isFeverActive,
-      {
-        onStationReady: (station) => {
-          const view = this.stationViews.get(station.stationId);
-          view?.statusText.setText("READY! Tap to pick up");
-        },
-        onStationBasteCue: (station) => {
-          const view = this.stationViews.get(station.stationId);
-          view?.statusText.setText("BASTE / FLIP NOW!");
-        },
-        onStationBurnt: (station) => {
-          const view = this.stationViews.get(station.stationId);
-          view?.statusText.setText("BURNT! Trash (-₱20)");
-        },
-        onCustomerReadyToOrder: (customer) => {
-          if (customer.tableId !== null) {
-            customer.order = this.orderSystem.createOrder(
-              customer.tableId,
-              customer.archetypeId,
-              this.shiftElapsedSec
-            );
-          }
-        },
-        onCustomerFinishedEating: (customer) => {
-          if (!customer.order) return;
-          this.orderSystem.collectPayment(
-            customer.order,
-            customer.hearts,
-            customer.maxHearts
-          );
-          const table = this.tableViews.find((t) => t.tableId === customer.tableId);
-          if (table) {
-            table.occupant = null;
-            table.needsCleaning = true;
-          }
-          this.removeCustomer(customer.id);
-          this.emitHudSync();
-        },
-        onCustomerWalkout: (customer) => {
-          this.orderSystem.recordWalkoutStrike();
-          if (this.queueCustomer?.id === customer.id) {
-            this.queueCustomer = null;
-          }
-          const table = this.tableViews.find((t) => t.tableId === customer.tableId);
-          if (table) {
-            table.occupant = null;
-          }
-          this.removeCustomer(customer.id);
-          this.emitHudSync();
-
-          if (this.orderSystem.isFailedByStrikes) {
-            this.finishShift(false);
-          }
-        },
-      }
-    );
-
-    // Spawn new queued customers if entry mat is free
-    if (!this.queueCustomer) {
-      this.spawnCooldownSec -= deltaSec;
-      if (this.spawnCooldownSec <= 0) {
-        this.spawnQueuedCustomer();
-        this.spawnCooldownSec = 6;
+    const fever = this.orderSystem.isFeverActive;
+    if (fever !== this.feverOn) {
+      this.feverOn = fever;
+      this.hooks.onFever(fever);
+      if (fever && this.alingNena) {
+        this.hooks.audio.play("fever");
+        this.hooks.onToast("FEVER! Patience is frozen for 5 seconds.");
+        this.burst(this.alingNena.x, this.alingNena.y, 0xfbbf24, 18);
       }
     }
 
-    this.refreshStationVisuals();
-    this.refreshTableVisuals();
-    this.refreshQueueVisual();
+    this.tickSpawn(delta);
+    this.tickAtmosphere(delta);
+    this.syncActors();
+    this.drawMarkers();
+    this.refreshStations();
+    this.refreshTables();
+    this.refreshCounter();
 
-    this.hudSyncAccumSec += deltaSec;
-    if (this.hudSyncAccumSec >= 0.2) {
-      this.hudSyncAccumSec = 0;
-      this.emitHudSync();
+    this.hudAcc += delta;
+    if (this.hudAcc >= 0.2) {
+      this.hudAcc = 0;
+      this.emitHud();
     }
 
-    if (this.shiftTimeRemainingSec <= 0) {
-      const stars = this.orderSystem.evaluateShiftStars();
-      this.finishShift(stars >= 1);
+    if (this.shiftTimeRemainingSec <= 0) this.finishShift("time");
+  }
+
+  fastForward(ms: number): void {
+    let left = ms;
+    while (left > 0) {
+      const step = Math.min(50, left);
+      this.update(0, step);
+      left -= step;
     }
   }
 
-  private drawCarinderiaFloor(): void {
-    const g = this.add.graphics();
-
-    // Warm tiled carinderia floor
-    const tileSize = 48;
-    for (let y = 72; y < 680; y += tileSize) {
-      for (let x = 24; x < 1256; x += tileSize) {
-        const isKitchenZone = y < 312;
-        const alt = ((x + y) / tileSize) % 2 === 0;
-        const fill = isKitchenZone
-          ? alt
-            ? 0x453227
-            : 0x3c2b21
-          : alt
-            ? 0x6b4c35
-            : 0x5f422d;
-        g.fillStyle(fill, 1);
-        g.fillRect(x, y, tileSize - 2, tileSize - 2);
-      }
-    }
-
-    // Kitchen pass-through counter divider
-    g.fillStyle(0x92400e, 1);
-    g.fillRoundedRect(24, 294, 1232, 16, 6);
-
-    // Zone labels
-    this.add.text(40, 82, "KITCHEN LINE (5 STATIONS)", {
-      fontFamily: "system-ui, sans-serif",
-      fontSize: "12px",
-      fontStyle: "bold",
-      color: "#fdba74",
-    });
-    this.add.text(40, 322, "CARINDERIA DINING FLOOR", {
-      fontFamily: "system-ui, sans-serif",
-      fontSize: "12px",
-      fontStyle: "bold",
-      color: "#fde68a",
-    });
+  cookDish(stationId: StationId, dishId: DishId): void {
+    this.enqueueArrive(stationId, () => this.beginCook(stationId, dishId));
   }
 
-  private createCookingStations(): void {
-    const startX = 156;
-    const spacingX = 242;
-    const y = 185;
+  tapStation(stationId: StationId): void {
+    this.onStationTap(stationId);
+  }
 
-    STATION_LIST.forEach((stationDef, index) => {
-      const x = startX + index * spacingX;
-      const box = this.add
-        .rectangle(x, y, 206, 126, 0x291c15, 0.96)
-        .setStrokeStyle(3, stationDef.color)
-        .setInteractive({ useHandCursor: true });
+  tapTable(tableId: number): void {
+    const table = this.tableViews.find((entry) => entry.tableId === tableId);
+    if (table) this.onTableTap(table);
+  }
 
+  tapTrash(): void {
+    this.enqueueTrash();
+  }
+
+  debugState(): Record<string, unknown> {
+    return {
+      playing: this.simActive,
+      paused: this.paused,
+      ended: this.shiftEnded,
+      day: this.currentDay,
+      time: this.shiftTimeRemainingSec,
+      pesos: this.orderSystem.currentPesos,
+      strikes: this.orderSystem.strikes,
+      stars: this.orderSystem.evaluateShiftStars(),
+      fever: this.orderSystem.isFeverActive,
+      combo: this.orderSystem.combo,
+      queue: this.queuedCustomers().map((customer) => ({
+        id: customer.id,
+        arch: customer.archetypeId,
+        hearts: customer.hearts,
+        patience: customer.patienceSec,
+      })),
+      tables: this.tableViews.map((table) => ({
+        id: table.tableId,
+        unlocked: table.unlocked,
+        dirty: table.needsCleaning,
+        x: table.x,
+        y: table.y,
+        phase: table.occupant?.phase ?? null,
+        arch: table.occupant?.archetypeId ?? null,
+        hearts: table.occupant?.hearts ?? null,
+        order: table.occupant?.order?.items.map((item) => ({
+          dish: item.dishId,
+          delivered: item.delivered,
+        })) ?? null,
+      })),
+      stations: [...this.timerSystem.stations.entries()].map(([id, station]) => ({
+        id,
+        rice: station.riceState,
+        scoops: station.riceScoops,
+        slots: station.slots.map((slot) => ({
+          state: slot.state,
+          dish: slot.activeDishId,
+          elapsed: slot.elapsedSec,
+          target: slot.targetCookSec,
+          baste: slot.needsBaste,
+          servings: slot.servingsRemaining,
+        })),
+      })),
+      tray: this.alingNena?.getTrayItems().map((item) => ({
+        dish: item.dishId,
+        quality: item.quality,
+        hold: item.remainingHoldSec,
+      })) ?? [],
+      nena: this.alingNena
+        ? { x: this.alingNena.x, y: this.alingNena.y, queue: this.alingNena.queueLength() }
+        : null,
+      counter: this.counterSlots.map((slot) => slot?.dishId ?? null),
+      upgrades: this.launch.upgrades,
+      tablesOpen: this.mods.tableCount,
+    };
+  }
+
+  private drawFloor(): void {
+    const gfx = this.add.graphics();
+    const tile = 40;
+    for (let y = 0; y < GAME_HEIGHT; y += tile) {
+      for (let x = 0; x < GAME_WIDTH; x += tile) {
+        const kitchen = y < 320;
+        const alt = (Math.floor(x / tile) + Math.floor(y / tile)) % 2 === 0;
+        gfx.fillStyle(kitchen ? (alt ? 0x4a3428 : 0x3c2b22) : alt ? 0x6d4c36 : 0x5e412e, 1);
+        gfx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
+      }
+    }
+    for (let i = 0; i < 16; i += 1) {
+      gfx.fillStyle(i % 2 === 0 ? 0xea580c : 0xfacc15, 1);
+      gfx.fillRect(16 + i * 78, 86, 78, 14);
+    }
+    gfx.fillStyle(0x9a3412, 1);
+    gfx.fillRoundedRect(16, 312, GAME_WIDTH - 32, 14, 4);
+    gfx.fillStyle(0x166534, 1);
+    gfx.fillCircle(48, 168, 18);
+    gfx.fillCircle(GAME_WIDTH - 48, 168, 18);
+    gfx.fillStyle(0x14532d, 1);
+    gfx.fillCircle(36, 176, 11);
+    gfx.fillCircle(GAME_WIDTH - 36, 176, 11);
+    gfx.fillStyle(0xb45309, 1);
+    gfx.fillRoundedRect(QUEUE_X - 58, 332, 116, 28, 6);
+    gfx.fillStyle(0xfde68a, 1);
+    gfx.fillRect(QUEUE_X - 46, 344, 92, 4);
+
+    this.add
+      .text(GAME_WIDTH / 2, 118, "ALING NENA'S CARINDERIA", {
+        fontFamily: FONT,
+        fontSize: "18px",
+        fontStyle: "bold",
+        color: "#fff7ed",
+      })
+      .setOrigin(0.5)
+      .setDepth(2);
+  }
+
+  private createStations(): void {
+    for (const def of STATION_LIST) {
+      const pos = STATION_POS[def.id];
+      const card = this.add
+        .rectangle(pos.x, pos.y, STATION_W, STATION_H, 0x3a271c, 0.96)
+        .setStrokeStyle(3, def.color)
+        .setDepth(4);
       this.add
-        .text(x, y - 42, stationDef.name, {
-          fontFamily: "system-ui, sans-serif",
+        .text(pos.x, pos.y - 46, def.name, {
+          fontFamily: FONT,
           fontSize: "15px",
           fontStyle: "bold",
           color: "#fff7ed",
         })
-        .setOrigin(0.5);
-
+        .setOrigin(0.5)
+        .setDepth(6);
       this.add
-        .text(x, y - 22, stationDef.tagalogLabel, {
-          fontFamily: "system-ui, sans-serif",
+        .text(pos.x, pos.y - 28, this.stationSubtitle(def.id), {
+          fontFamily: FONT,
           fontSize: "11px",
           color: "#fdba74",
         })
-        .setOrigin(0.5);
+        .setOrigin(0.5)
+        .setDepth(6);
 
-      const statusText = this.add
-        .text(x, y + 6, "Idle — Tap to cook", {
-          fontFamily: "system-ui, sans-serif",
+      const slotCount = def.id === "kawali" ? this.mods.kawaliSlots : def.id === "ihawan" ? this.mods.grillSlots : 1;
+      const bars: SlotBar[] = [];
+      for (let index = 0; index < slotCount; index += 1) {
+        const y = pos.y + (slotCount === 1 ? 28 : 16 + index * 18);
+        this.add.rectangle(pos.x, y, 148, 8, 0x1c1917).setDepth(6);
+        const fill = this.add.rectangle(pos.x - 74, y, 0, 8, def.color).setOrigin(0, 0.5).setDepth(7);
+        const caption = this.add
+          .text(pos.x, y - 10, "", {
+            fontFamily: FONT,
+            fontSize: "10px",
+            color: "#e7e5e4",
+          })
+          .setOrigin(0.5)
+          .setDepth(7);
+        bars.push({ fill, caption });
+      }
+
+      const status = this.add
+        .text(pos.x, pos.y + 2, "Idle", {
+          fontFamily: FONT,
           fontSize: "12px",
-          color: "#e7e5e4",
+          color: "#fff7ed",
+          align: "center",
         })
-        .setOrigin(0.5);
+        .setOrigin(0.5)
+        .setDepth(7);
 
-      this.add.rectangle(x, y + 36, 168, 10, 0x1c1917);
-      const progressFill = this.add
-        .rectangle(x - 84, y + 36, 0, 10, stationDef.color)
-        .setOrigin(0, 0.5);
+      const baste = this.add
+        .text(pos.x, pos.y - 78, "BASTE!", {
+          fontFamily: FONT,
+          fontSize: "14px",
+          fontStyle: "bold",
+          color: "#fff7ed",
+          backgroundColor: "#b91c1c",
+          padding: { x: 8, y: 3 },
+        })
+        .setOrigin(0.5)
+        .setDepth(80)
+        .setVisible(false);
+      baste.on("pointerdown", () => this.doBaste(def.id));
 
-      box.on("pointerdown", () => {
-        this.alingNena.enqueueAction({
-          kind: "station",
-          targetId: stationDef.id,
-          x,
-          y: y + 84,
-          onArrive: () => this.handleStationInteraction(stationDef.id),
-        });
+      const hit = this.add
+        .rectangle(pos.x, pos.y, STATION_W, STATION_H, 0xffffff, 0.001)
+        .setDepth(8)
+        .setInteractive({ useHandCursor: true });
+      hit.on("pointerdown", () => this.onStationTap(def.id));
+
+      this.stationViews.set(def.id, {
+        stationId: def.id,
+        x: pos.x,
+        y: pos.y,
+        card,
+        status,
+        bars,
+        baste,
       });
-
-      this.stationViews.set(stationDef.id, {
-        stationId: stationDef.id,
-        x,
-        y,
-        box,
-        statusText,
-        progressFill,
-      });
-    });
+    }
   }
 
-  private createServingCounterAndBasurahan(): void {
-    // Serving Counter (2 slots)
-    const counterX = 960;
-    const counterY = 365;
-    const counterBox = this.add
-      .rectangle(counterX, counterY, 220, 68, 0x3b2618, 0.95)
-      .setStrokeStyle(2, 0xf59e0b)
-      .setInteractive({ useHandCursor: true });
+  private stationSubtitle(id: StationId): string {
+    if (id === "rice_cooker" && this.mods.riceScoops === 8) return "Turbo · 8 scoops";
+    if (id === "kawali" && this.mods.kawaliSlots === 2) return "Non-stick · 2 burners";
+    if (id === "kaldero" && this.mods.kalderoServings === 6) return "Jumbo · 6 servings";
+    if (id === "ihawan" && this.mods.grillSlots === 2) return "Double grate";
+    if (id === "drink_dessert_bar" && this.mods.haloHaloCookSec === 2) return "Ice shaver ready";
+    if (id === "ihawan" && this.currentDay < 4) return "Unlocks Day 4";
+    return STATIONS[id].tagalogLabel;
+  }
 
+  private createCounterAndTrash(): void {
+    const counter = this.add
+      .rectangle(COUNTER_POS.x, COUNTER_POS.y, 230, 84, 0x3b2618, 0.96)
+      .setStrokeStyle(3, 0xf59e0b)
+      .setDepth(5)
+      .setInteractive({ useHandCursor: true });
     this.add
-      .text(counterX, counterY - 14, `${SERVING_COUNTER_CONFIG.name} (2 slots)`, {
-        fontFamily: "system-ui, sans-serif",
+      .text(COUNTER_POS.x, COUNTER_POS.y - 26, `Serving Counter · ${this.mods.counterSlots} slots`, {
+        fontFamily: FONT,
         fontSize: "13px",
         fontStyle: "bold",
         color: "#fde68a",
       })
-      .setOrigin(0.5);
-
+      .setOrigin(0.5)
+      .setDepth(6);
     this.counterText = this.add
-      .text(counterX, counterY + 12, "[ Empty ]  [ Empty ]", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "12px",
+      .text(COUNTER_POS.x, COUNTER_POS.y + 28, "", {
+        fontFamily: FONT,
+        fontSize: "11px",
         color: "#fff7ed",
       })
-      .setOrigin(0.5);
+      .setOrigin(0.5)
+      .setDepth(6);
+    counter.on("pointerdown", () => this.enqueueCounter());
 
-    counterBox.on("pointerdown", () => {
-      this.alingNena.enqueueAction({
-        kind: "fixture",
-        targetId: "serving_counter",
-        x: counterX,
-        y: counterY + 46,
-        onArrive: () => this.handleCounterInteraction(),
-      });
-    });
-
-    // Basurahan (Trash Bin)
-    const trashX = 1165;
-    const trashY = 365;
-    const trashBox = this.add
-      .rectangle(trashX, trashY, 130, 68, 0x451a1a, 0.95)
-      .setStrokeStyle(2, 0xef4444)
+    const trash = this.add
+      .rectangle(TRASH_POS.x, TRASH_POS.y, 120, 84, 0x451a1a, 0.96)
+      .setStrokeStyle(3, 0xef4444)
+      .setDepth(5)
       .setInteractive({ useHandCursor: true });
-
     this.add
-      .text(trashX, trashY - 10, BASURAHAN_CONFIG.name, {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "13px",
+      .text(TRASH_POS.x, TRASH_POS.y - 16, "Basurahan", {
+        fontFamily: FONT,
+        fontSize: "14px",
         fontStyle: "bold",
         color: "#fecaca",
       })
-      .setOrigin(0.5);
-
+      .setOrigin(0.5)
+      .setDepth(6);
     this.add
-      .text(trashX, trashY + 12, "Dump (-₱20)", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "11px",
+      .text(TRASH_POS.x, TRASH_POS.y + 10, "Dump −₱20", {
+        fontFamily: FONT,
+        fontSize: "12px",
         color: "#fca5a5",
       })
-      .setOrigin(0.5);
-
-    trashBox.on("pointerdown", () => {
-      this.alingNena.enqueueAction({
-        kind: "fixture",
-        targetId: "basurahan",
-        x: trashX,
-        y: trashY + 46,
-        onArrive: () => {
-          const dumped = this.alingNena.discardOneItem();
-          if (dumped) {
-            this.orderSystem.applyTrashPenalty();
-            this.emitHudSync();
-          }
-        },
-      });
-    });
+      .setOrigin(0.5)
+      .setDepth(6);
+    trash.on("pointerdown", () => this.enqueueTrash());
   }
 
-  private createCustomerSpawnZone(): void {
-    const x = 135;
-    const y = 515;
-    const zone = this.add
-      .rectangle(x, y, 178, 220, 0x292524, 0.9)
-      .setStrokeStyle(2, 0x38bdf8)
-      .setInteractive({ useHandCursor: true });
-
-    this.add
-      .text(x, y - 88, "ENTRY QUEUE", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "13px",
-        fontStyle: "bold",
-        color: "#7dd3fc",
-      })
-      .setOrigin(0.5);
-
-    this.queueBadge = this.add
-      .text(x, y, "Waiting for\ncustomers...", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "13px",
-        color: "#e7e5e4",
-        align: "center",
-      })
-      .setOrigin(0.5);
-
-    zone.on("pointerdown", () => {
-      this.alingNena.enqueueAction({
-        kind: "queue",
-        targetId: "customer_queue",
-        x: x + 115,
-        y,
-        onArrive: () => this.seatQueuedCustomerInFirstOpenTable(),
-      });
-    });
-  }
-
-  private createDiningTables(unlockedTableCount: number): void {
-    const coords = [
-      { x: 400, y: 470 },
-      { x: 660, y: 470 },
-      { x: 400, y: 605 },
-      { x: 660, y: 605 },
-    ];
-
-    coords.forEach((pos, idx) => {
-      const tableId = idx + 1;
-      const unlocked = tableId <= unlockedTableCount;
-      const tableShape = this.add
-        .rectangle(
-          pos.x,
-          pos.y,
-          208,
-          104,
-          unlocked ? 0x7c2d12 : 0x292524,
-          unlocked ? 0.95 : 0.65
-        )
-        .setStrokeStyle(3, unlocked ? 0xf59e0b : 0x57534e)
-        .setInteractive({ useHandCursor: unlocked });
-
-      const labelText = this.add
-        .text(
-          pos.x,
-          pos.y - 32,
-          unlocked ? `Table ${tableId} — Open` : `Table ${tableId} (Locked — ₱250)`,
-          {
-            fontFamily: "system-ui, sans-serif",
-            fontSize: "13px",
-            fontStyle: "bold",
-            color: unlocked ? "#fff7ed" : "#a8a29e",
-          }
-        )
-        .setOrigin(0.5);
-
-      const orderText = this.add
-        .text(pos.x, pos.y - 2, unlocked ? "Tap Entry Queue to seat" : "Unlock Day 3+", {
-          fontFamily: "system-ui, sans-serif",
-          fontSize: "12px",
-          color: "#fde68a",
-          align: "center",
+  private createTables(): void {
+    TABLE_SLOTS.forEach((pos, index) => {
+      const tableId = index + 1;
+      const unlocked = tableId <= this.mods.tableCount;
+      const card = this.add
+        .rectangle(pos.x, pos.y, TABLE_W, TABLE_H, unlocked ? 0x7c2d12 : 0x292524, unlocked ? 0.96 : 0.7)
+        .setStrokeStyle(3, unlocked ? 0xd97706 : 0x57534e)
+        .setDepth(5)
+        .setInteractive({ useHandCursor: true });
+      this.drawPlacemat(pos.x, pos.y + 8, unlocked);
+      const stains = this.add.graphics().setDepth(6).setVisible(false);
+      stains.fillStyle(0x78350f, 0.85);
+      stains.fillCircle(pos.x - 30, pos.y + 8, 7);
+      stains.fillCircle(pos.x + 18, pos.y + 16, 5);
+      stains.fillCircle(pos.x + 4, pos.y - 2, 4);
+      const label = this.add
+        .text(pos.x, pos.y - 34, unlocked ? `Table ${tableId}` : "Table locked", {
+          fontFamily: FONT,
+          fontSize: "13px",
+          fontStyle: "bold",
+          color: unlocked ? "#fff7ed" : "#a8a29e",
         })
-        .setOrigin(0.5);
-
-      this.add.rectangle(pos.x, pos.y + 32, 168, 9, 0x1c1917);
-      const patienceFill = this.add
-        .rectangle(pos.x - 84, pos.y + 32, 0, 9, 0x22c55e)
-        .setOrigin(0, 0.5);
+        .setOrigin(0.5)
+        .setDepth(7);
+      this.add.rectangle(pos.x, pos.y + 40, 150, 7, 0x1c1917).setDepth(7);
+      const patience = this.add
+        .rectangle(pos.x - 75, pos.y + 40, 0, 7, 0x22c55e)
+        .setOrigin(0, 0.5)
+        .setDepth(8);
+      const bubble = this.add.container(pos.x, pos.y - 132).setDepth(200);
+      const reassure = this.add
+        .text(pos.x, pos.y - 86, "Malapit na po!", {
+          fontFamily: FONT,
+          fontSize: "12px",
+          fontStyle: "bold",
+          color: "#082f49",
+          backgroundColor: "#7dd3fc",
+          padding: { x: 6, y: 3 },
+        })
+        .setOrigin(0.5)
+        .setDepth(210)
+        .setVisible(false);
 
       const view: TableView = {
         tableId,
@@ -491,331 +628,1125 @@ export class KitchenScene extends Phaser.Scene {
         y: pos.y,
         needsCleaning: false,
         occupant: null,
-        tableShape,
-        labelText,
-        orderText,
-        patienceFill,
+        card,
+        stains,
+        label,
+        patience,
+        bubble,
+        bubbleSig: "",
+        reassure,
       };
-
-      if (unlocked) {
-        tableShape.on("pointerdown", () => {
-          this.alingNena.enqueueAction({
-            kind: "table",
-            targetId: tableId,
-            x: pos.x,
-            y: pos.y - 62,
-            onArrive: () => this.handleTableInteraction(view),
-          });
-        });
-      }
-
+      card.on("pointerdown", () => this.onTableTap(view));
+      reassure.on("pointerdown", () => {
+        if (view.occupant) this.reassure(view.occupant);
+      });
       this.tableViews.push(view);
     });
   }
 
-  private handleStationInteraction(stationId: StationId): void {
-    const runtime = this.timerSystem.stations.get(stationId);
-    if (!runtime) return;
-
-    if (runtime.needsBaste) {
-      this.timerSystem.basteStation(stationId);
-      return;
-    }
-
-    if (runtime.state === "idle") {
-      const unlockedDishes = getUnlockedDishesForDay(this.currentDay);
-      const candidate =
-        unlockedDishes.find((d) => d.primaryStation === stationId) ??
-        unlockedDishes.find((d) => d.stations.includes(stationId));
-      if (candidate) {
-        this.timerSystem.startCooking(stationId, candidate.id);
+  private drawPlacemat(x: number, y: number, unlocked: boolean): void {
+    const gfx = this.add.graphics().setDepth(6);
+    const size = 12;
+    for (let row = 0; row < 3; row += 1) {
+      for (let col = 0; col < 6; col += 1) {
+        const light = (row + col) % 2 === 0;
+        gfx.fillStyle(!unlocked ? 0x44403c : light ? 0xfff7ed : 0xb45309, unlocked ? 1 : 0.45);
+        gfx.fillRect(x - 36 + col * size, y - 16 + row * size, size - 1, size - 1);
       }
-      return;
-    }
-
-    if (
-      runtime.state === "ready" ||
-      runtime.state === "overcooked" ||
-      runtime.state === "burnt"
-    ) {
-      if (!this.alingNena.hasFreeHand()) return;
-      const serving = this.timerSystem.takeServing(stationId);
-      if (!serving) return;
-      const dishDef = MENU_DISHES[serving.dishId];
-      this.alingNena.pickUpDish({
-        dishId: serving.dishId,
-        quality: serving.quality,
-        remainingHoldSec: serving.dishId === "halo_halo" ? dishDef.readyHoldSec : null,
-      });
     }
   }
 
-  private handleCounterInteraction(): void {
-    // If Aling Nena holds an item and a counter slot is open, place it; otherwise pick up.
-    const emptyIdx = this.counterSlots.findIndex((s) => s === null);
-    const held = this.alingNena.getTrayItems();
-
-    if (held.length > 0 && emptyIdx !== -1) {
-      const dropped = this.alingNena.discardOneItem();
-      if (dropped) this.counterSlots[emptyIdx] = dropped;
-    } else {
-      const filledIdx = this.counterSlots.findIndex((s) => s !== null);
-      if (filledIdx !== -1 && this.alingNena.hasFreeHand()) {
-        const item = this.counterSlots[filledIdx];
-        if (item && this.alingNena.pickUpDish(item)) {
-          this.counterSlots[filledIdx] = null;
-        }
-      }
-    }
-
-    this.counterText.setText(
-      this.counterSlots
-        .map((s) => (s ? `[ ${MENU_DISHES[s.dishId].name} ]` : "[ Empty ]"))
-        .join("  ")
-    );
+  private createQueueBooth(): void {
+    this.add
+      .rectangle(QUEUE_X, 500, 150, 280, 0x292524, 0.35)
+      .setStrokeStyle(2, 0x38bdf8)
+      .setDepth(1);
+    this.add
+      .text(QUEUE_X, 348, "ENTRY QUEUE", {
+        fontFamily: FONT,
+        fontSize: "13px",
+        fontStyle: "bold",
+        color: "#7dd3fc",
+      })
+      .setOrigin(0.5)
+      .setDepth(6);
   }
 
-  private handleTableInteraction(table: TableView): void {
-    if (table.needsCleaning) {
-      table.needsCleaning = false;
-      const combo = this.orderSystem.recordComboAction("clean");
-      if (combo.bonusPesos > 0) {
-        this.bridge?.emit({
-          type: "COMBO_POP",
-          count: combo.comboCount,
-          bonusPesos: combo.bonusPesos,
-        });
-      }
-      this.emitHudSync();
+  private onStationTap(stationId: StationId): void {
+    if (!this.canAct()) return;
+    this.closeRecipeMenu();
+    if (this.timerSystem.needsBaste(stationId)) {
+      this.doBaste(stationId);
       return;
     }
-
-    if (!table.occupant) {
-      this.seatQueuedCustomerInTable(table);
+    if (stationId === "ihawan" && this.currentDay < 4 && !this.slotReady(stationId)) {
+      this.hooks?.onToast("The Ihawan opens on Day 4 — Pork BBQ.");
       return;
     }
+    if (stationId === "rice_cooker") {
+      this.onRiceTap();
+      return;
+    }
+    const idle = this.timerSystem.hasIdleSlot(stationId);
+    const ready = this.slotReady(stationId);
+    const recipes = recipesForStation(stationId, this.currentDay, this.mods);
+    if (ready && idle) {
+      this.openChoiceMenu(stationId, recipes, true);
+      return;
+    }
+    if (ready) {
+      this.enqueueArrive(stationId, () => this.pickupStation(stationId));
+      return;
+    }
+    if (!idle) {
+      this.hooks?.onToast("That station is still cooking.");
+      return;
+    }
+    if (recipes.length === 0) {
+      this.hooks?.onToast("Nothing unlocked for this station yet.");
+      return;
+    }
+    if (recipes.length === 1) {
+      this.enqueueArrive(stationId, () => this.beginCook(stationId, recipes[0].dishId));
+      return;
+    }
+    this.openChoiceMenu(stationId, recipes, false);
+  }
 
-    const customer = table.occupant;
-    if (customer.phase === "waiting_order" && customer.order) {
-      const trayItems = this.alingNena.getTrayItems();
-      if (trayItems.length === 0) {
-        // Quick "Malapit na po!" reassure tap pauses patience drain for 3s
-        this.timerSystem.pauseCustomerPatience(customer, 3);
+  private onRiceTap(): void {
+    const rice = this.timerSystem.stations.get("rice_cooker");
+    if (!rice) return;
+    if (rice.riceState === "cooking") {
+      this.hooks?.onToast("Rice is steaming…");
+      return;
+    }
+    if (rice.riceScoops > 0) {
+      this.hooks?.onToast(`Garlic rice ready · ${rice.riceScoops} scoop${rice.riceScoops === 1 ? "" : "s"}`);
+      return;
+    }
+    this.enqueueArrive("rice_cooker", () => this.beginRice());
+  }
+
+  private beginRice(): void {
+    if (!this.timerSystem.startRice()) {
+      this.hooks?.onToast("Rice cooker isn't empty yet.");
+      return;
+    }
+    const step = this.orderSystem.recordComboAction("cook");
+    this.hooks?.audio.play("sizzle");
+    const pos = STATION_POS.rice_cooker;
+    this.float(pos.x, pos.y - 20, "Rice on!");
+    this.noteCombo(step, pos.x, pos.y - 44);
+    this.emitHud();
+  }
+
+  private beginCook(stationId: StationId, dishId: DishId): void {
+    const spec = cookSpecFor(dishId, stationId, this.mods);
+    if (!this.timerSystem.startDish(stationId, dishId, spec)) {
+      this.hooks?.onToast("No free burner.");
+      return;
+    }
+    const step = this.orderSystem.recordComboAction("cook");
+    this.hooks?.audio.play(stationId === "ihawan" || stationId === "kawali" ? "sizzle" : "click");
+    const pos = STATION_POS[stationId];
+    this.float(pos.x, pos.y - 20, dishShort(dishId));
+    this.noteCombo(step, pos.x, pos.y - 44);
+    this.emitHud();
+  }
+
+  private pickupStation(stationId: StationId): void {
+    const preview = this.previewPickup(stationId);
+    const pos = STATION_POS[stationId];
+    if (!preview?.activeDishId) return;
+    if (preview.state === "burnt") {
+      this.timerSystem.discardBurnt(stationId);
+      this.orderSystem.applyTrashPenalty();
+      this.hooks?.audio.play("burn");
+      this.float(pos.x, pos.y - 16, "−₱20", "#fecaca");
+      this.hooks?.onToast("Burnt food dumped (−₱20).");
+      this.emitHud();
+      return;
+    }
+    const dish = MENU_DISHES[preview.activeDishId];
+    if (dish.requiresRiceBase && this.timerSystem.riceScoops() <= 0) {
+      this.float(pos.x, pos.y - 16, "Need rice!");
+      this.hooks?.onToast("Cook garlic rice first, then plate this.");
+      return;
+    }
+    if (!this.alingNena?.hasFreeHand()) {
+      this.hooks?.onToast("Both hands are full.");
+      return;
+    }
+    if (dish.requiresRiceBase) this.timerSystem.consumeRiceScoop();
+    const got = this.timerSystem.pickup(stationId, preview.activeDishId);
+    if (!got || !this.alingNena) return;
+    this.alingNena.pickUpDish({
+      dishId: got.dishId,
+      quality: got.quality,
+      remainingHoldSec: got.dishId === "halo_halo" && got.quality !== "burnt" ? 8 : null,
+    });
+    this.hooks?.audio.play(got.quality === "burnt" ? "burn" : "ding");
+    const label = got.quality === "perfect" ? dishShort(got.dishId) : `${dishShort(got.dishId)} (${got.quality})`;
+    this.float(pos.x, pos.y - 16, label);
+    this.emitHud();
+  }
+
+  private doBaste(stationId: StationId): void {
+    if (!this.canAct()) return;
+    if (!this.timerSystem.baste(stationId)) return;
+    this.hooks?.audio.play("baste");
+    const pos = STATION_POS[stationId];
+    this.float(pos.x, pos.y - 70, "Basted!");
+    this.burst(pos.x, pos.y - 10, 0xf97316, 6);
+  }
+
+  private onTableTap(table: TableView): void {
+    if (!this.canAct()) return;
+    this.closeRecipeMenu();
+    if (!table.unlocked) {
+      this.hooks?.onToast("The 4th table opens with the shop upgrade, or on Day 4.");
+      return;
+    }
+    if (this.selectedCustomerId && !table.occupant && !table.needsCleaning) {
+      const id = this.selectedCustomerId;
+      this.selectedCustomerId = null;
+      this.enqueueSeat(id, table);
+      return;
+    }
+    if (!table.occupant && !table.needsCleaning) {
+      const first = this.queuedCustomers()[0];
+      if (!first) {
+        this.hooks?.onToast("Nobody is waiting at the door.");
         return;
       }
-
-      const result = this.orderSystem.attemptServe(
-        customer.order,
-        trayItems,
-        this.shiftElapsedSec
-      );
-
-      for (const dishId of result.matchedDishes) {
-        this.alingNena.removeDish(dishId);
-        this.bridge?.emit({
-          type: "DISH_SERVED_HERO",
-          dishId,
-          perfect: true,
-        });
-      }
-
-      if (result.comboBonus > 0) {
-        this.bridge?.emit({
-          type: "COMBO_POP",
-          count: this.orderSystem.buildHudSnapshot(
-            this.shiftTimeRemainingSec,
-            "calm"
-          ).comboCount,
-          bonusPesos: result.comboBonus + result.sabayServeBonus,
-        });
-      }
-
-      if (result.orderCompleted) {
-        customer.phase = "eating";
-        customer.eatRemainingSec = 6.5;
-      } else if (result.wrongDish) {
-        const archetype = CUSTOMER_ARCHETYPES[customer.archetypeId];
-        customer.hearts = Math.max(0, customer.hearts - archetype.wrongDishHeartPenalty);
-        customer.patienceSec = Math.max(
-          0,
-          (customer.hearts / customer.maxHearts) * customer.maxPatienceSec
-        );
-      }
-
-      this.emitHudSync();
+      this.enqueueSeat(first.id, table);
+      return;
     }
+    this.selectedCustomerId = null;
+    this.enqueue({
+      kind: "table",
+      targetId: table.tableId,
+      x: table.x,
+      y: Math.min(GAME_HEIGHT - 40, table.y + 62),
+      onArrive: () => this.arriveTable(table.tableId),
+    });
   }
 
-  private spawnQueuedCustomer(): void {
-    const unlocked = getUnlockedCustomersForDay(this.currentDay);
-    const archetype = unlocked[this.customerSeq % unlocked.length];
-    this.customerSeq += 1;
-
-    const customer: CustomerRuntime = {
-      id: `cust-${this.customerSeq}`,
-      archetypeId: archetype.id,
-      phase: "queued",
-      tableId: null,
-      patienceSec: archetype.maxPatienceSec,
-      maxPatienceSec: archetype.maxPatienceSec,
-      hearts: archetype.maxHearts,
-      maxHearts: archetype.maxHearts,
-      patiencePausedSec: 0,
-      eatRemainingSec: 0,
-      order: null,
-    };
-
-    this.queueCustomer = customer;
-    this.customers.push(customer);
+  private enqueueSeat(customerId: string, table: TableView): void {
+    this.enqueue({
+      kind: "table",
+      targetId: table.tableId,
+      x: table.x,
+      y: Math.min(GAME_HEIGHT - 40, table.y + 62),
+      onArrive: () => this.seatCustomer(customerId, table.tableId),
+    });
   }
 
-  private seatQueuedCustomerInFirstOpenTable(): void {
-    const openTable = this.tableViews.find(
-      (t) => t.unlocked && !t.occupant && !t.needsCleaning
-    );
-    if (openTable) {
-      this.seatQueuedCustomerInTable(openTable);
-    }
-  }
-
-  private seatQueuedCustomerInTable(table: TableView): void {
-    if (!this.queueCustomer || table.occupant || table.needsCleaning) return;
-    const customer = this.queueCustomer;
-    this.queueCustomer = null;
-
-    // Seating immediately resets the guest's heart meter (3s browse before ordering)
+  private seatCustomer(customerId: string, tableId: number): void {
+    const table = this.tableViews.find((entry) => entry.tableId === tableId);
+    const customer = this.customers.find((entry) => entry.id === customerId);
+    if (!table || !customer || !table.unlocked || table.occupant || table.needsCleaning) return;
+    if (customer.phase !== "queued") return;
     customer.tableId = table.tableId;
     customer.phase = "browsing";
     customer.patienceSec = customer.maxPatienceSec;
     customer.hearts = customer.maxHearts;
     customer.eatRemainingSec = 3;
+    customer.patiencePausedSec = 0;
     table.occupant = customer;
+    if (this.selectedCustomerId === customerId) this.selectedCustomerId = null;
+    const step = this.orderSystem.recordComboAction("seat");
+    this.hooks?.audio.play("seat");
+    this.float(table.x, table.y - 24, "Seated!");
+    this.noteCombo(step, table.x, table.y - 46);
+    this.emitHud();
+  }
 
-    const combo = this.orderSystem.recordComboAction("seat");
-    if (combo.bonusPesos > 0) {
-      this.bridge?.emit({
-        type: "COMBO_POP",
-        count: combo.comboCount,
-        bonusPesos: combo.bonusPesos,
+  private arriveTable(tableId: number): void {
+    const table = this.tableViews.find((entry) => entry.tableId === tableId);
+    if (!table?.unlocked) return;
+    if (table.needsCleaning) {
+      this.cleanTable(table);
+      return;
+    }
+    const customer = table.occupant;
+    if (!customer) return;
+    if (customer.phase === "browsing") {
+      this.float(table.x, table.y - 78, "Still browsing…");
+      return;
+    }
+    if (customer.phase === "eating") {
+      this.float(table.x, table.y - 78, "Sarap!");
+      return;
+    }
+    const justTaken = customer.phase === "order_ready";
+    if (justTaken) this.takeOrder(customer);
+    if (customer.phase === "waiting_food") this.serveTable(table, customer, !justTaken);
+  }
+
+  private takeOrder(customer: CustomerRuntime): void {
+    if (customer.phase !== "order_ready") return;
+    customer.phase = "waiting_food";
+    this.hooks?.audio.play("click");
+    this.floatAtCustomer(customer, "Noted, po!");
+    this.emitHud();
+  }
+
+  private serveTable(table: TableView, customer: CustomerRuntime, allowReassure = true): void {
+    if (!customer.order || !this.alingNena) return;
+    const tray = this.alingNena.getTrayItems();
+    const servable = tray.filter((item) => item.quality !== "burnt");
+    if (servable.length === 0) {
+      if (tray.length > 0) this.hooks?.onToast("That dish is burnt. Dump it (−₱20).");
+      else if (allowReassure) this.reassure(customer);
+      return;
+    }
+    const result = this.orderSystem.attemptServe(customer.order, tray, this.shiftElapsed);
+    for (const dishId of result.matchedDishes) this.alingNena.removeDish(dishId);
+
+    if (result.matchedDishes.length > 0) {
+      this.hooks?.audio.play("serve");
+      this.burst(table.x, table.y, 0xfbbf24, 8);
+      this.float(table.x, table.y - 56, result.matchedDishes.map((id) => dishShort(id)).join(" + "));
+      if (result.sabayServeBonus > 0) {
+        this.float(table.x, table.y - 78, `Sabay +₱${result.sabayServeBonus}`, "#fde68a");
+        this.hooks?.onToast("Sabay Serve! +₱25");
+      }
+      this.noteCombo(
+        {
+          comboCount: result.comboCount,
+          bonusPesos: result.comboBonus,
+          feverTriggered: result.feverTriggered,
+        },
+        table.x,
+        table.y - 98
+      );
+      if (result.matchedQualities.some((quality) => quality === "overcooked")) {
+        const penalty = CUSTOMER_ARCHETYPES[customer.archetypeId].wrongDishHeartPenalty;
+        this.float(table.x, table.y - 30, "Overcooked…", "#fecaca");
+        if (this.applyHeartHit(customer, penalty)) return;
+      }
+      if (result.orderCompleted && customer.phase !== "walked_out") {
+        customer.phase = "eating";
+        customer.eatRemainingSec = 6 + Math.random() * 2;
+      } else if (!result.orderCompleted && result.matchedDishes.includes("sagot_gulaman")) {
+        this.timerSystem.pauseCustomerPatience(customer, 3);
+        this.float(table.x, table.y - 30, "Drink paused the clock");
+      }
+      this.emitHud();
+      return;
+    }
+
+    if (result.wrongDish) {
+      const waste = servable[0];
+      this.alingNena.removeDish(waste.dishId);
+      this.hooks?.audio.play("burn");
+      this.float(table.x, table.y - 36, "Wrong order!", "#fecaca");
+      const penalty = CUSTOMER_ARCHETYPES[customer.archetypeId].wrongDishHeartPenalty;
+      this.applyHeartHit(customer, penalty);
+      this.emitHud();
+    }
+  }
+
+  private reassure(customer: CustomerRuntime): void {
+    if (customer.phase !== "waiting_food") return;
+    if (customer.reassured) {
+      this.hooks?.onToast("You already told this guest malapit na.");
+      return;
+    }
+    customer.reassured = true;
+    this.timerSystem.pauseCustomerPatience(customer, 3);
+    this.hooks?.audio.play("click", 1.15);
+    this.floatAtCustomer(customer, "Malapit na po!");
+  }
+
+  private cleanTable(table: TableView): void {
+    table.needsCleaning = false;
+    const step = this.orderSystem.recordComboAction("clean");
+    this.hooks?.audio.play("clean");
+    this.burst(table.x, table.y, 0xfff7ed, 8);
+    this.float(table.x, table.y - 20, "Clean!");
+    this.noteCombo(step, table.x, table.y - 42);
+    this.emitHud();
+  }
+
+  private payCustomer(customer: CustomerRuntime): void {
+    if (!customer.order) {
+      this.removeCustomer(customer.id);
+      return;
+    }
+    const pay = this.orderSystem.collectPayment(
+      customer.order,
+      customer.hearts,
+      customer.maxHearts,
+      this.orderSystem.isFeverActive
+    );
+    const table = this.tableViews.find((entry) => entry.tableId === customer.tableId);
+    const x = table?.x ?? 480;
+    const y = table?.y ?? 480;
+    this.float(x, y - 12, `+₱${pay.basePesos}`, "#fde68a");
+    if (pay.tipPesos > 0) {
+      const extra = pay.officeBonus > 0 ? " · fast lunch" : "";
+      this.float(x, y - 34, `Tip +₱${pay.tipPesos}${extra}`, "#fb7185");
+    }
+    this.burst(x, y, 0xfbbf24, 10);
+    this.hooks?.audio.play("cash");
+    if (table) {
+      table.occupant = null;
+      table.needsCleaning = true;
+    }
+    this.removeCustomer(customer.id);
+    this.emitHud();
+  }
+
+  private resolveWalkout(customer: CustomerRuntime): void {
+    if (!this.customers.includes(customer)) return;
+    customer.phase = "walked_out";
+    customer.hearts = 0;
+    this.orderSystem.recordWalkoutStrike();
+    this.hooks?.audio.play("walkout");
+    const table = this.tableViews.find((entry) => entry.occupant?.id === customer.id);
+    const actor = this.actors.get(customer.id);
+    this.float(actor?.container.x ?? table?.x ?? QUEUE_X, (actor?.container.y ?? table?.y ?? 420) - 20, "Walk-out!", "#fecaca");
+    if (table) {
+      table.occupant = null;
+      table.needsCleaning = false;
+    }
+    if (this.selectedCustomerId === customer.id) this.selectedCustomerId = null;
+    if (this.drag?.id === customer.id) this.drag = null;
+    this.removeCustomer(customer.id);
+    this.cameras.main.shake(140, 0.0035);
+    this.hooks?.onToast(`Walk-out. Strike ${this.orderSystem.strikes}/3.`);
+    if (this.orderSystem.isFailedByStrikes) this.finishShift("strikes");
+    else this.emitHud();
+  }
+
+  private applyHeartHit(customer: CustomerRuntime, amount: number): boolean {
+    customer.hearts = Math.max(0, customer.hearts - amount);
+    customer.patienceSec = (customer.hearts / Math.max(1, customer.maxHearts)) * customer.maxPatienceSec;
+    if (customer.hearts <= 0) {
+      this.resolveWalkout(customer);
+      return true;
+    }
+    return false;
+  }
+
+  private enqueueCounter(): void {
+    if (!this.canAct()) return;
+    this.closeRecipeMenu();
+    this.enqueue({
+      kind: "fixture",
+      targetId: "serving_counter",
+      x: COUNTER_POS.x,
+      y: COUNTER_POS.y + 58,
+      onArrive: () => this.useCounter(),
+    });
+  }
+
+  private useCounter(): void {
+    if (!this.alingNena) return;
+    const empty = this.counterSlots.findIndex((slot) => slot === null);
+    const held = this.alingNena.getTrayItems();
+    if (held.length > 0 && empty !== -1) {
+      const item = this.alingNena.takeOne();
+      if (item) this.counterSlots[empty] = item;
+      this.hooks?.audio.play("click");
+      this.refreshCounter(true);
+      return;
+    }
+    const filled = this.counterSlots.findIndex((slot) => slot !== null);
+    if (filled !== -1 && this.alingNena.hasFreeHand()) {
+      const item = this.counterSlots[filled];
+      if (item && this.alingNena.pickUpDish(item)) this.counterSlots[filled] = null;
+      this.hooks?.audio.play("click");
+      this.refreshCounter(true);
+      return;
+    }
+    this.hooks?.onToast(held.length > 0 ? "The counter is full." : "The counter is empty.");
+  }
+
+  private enqueueTrash(): void {
+    if (!this.canAct()) return;
+    this.closeRecipeMenu();
+    this.enqueue({
+      kind: "fixture",
+      targetId: "basurahan",
+      x: TRASH_POS.x - 20,
+      y: TRASH_POS.y + 58,
+      onArrive: () => this.dumpHand(),
+    });
+  }
+
+  private dumpHand(): void {
+    const item = this.alingNena?.discardOneItem();
+    if (!item) {
+      this.hooks?.onToast("Your hands are empty.");
+      return;
+    }
+    this.orderSystem.applyTrashPenalty();
+    this.hooks?.audio.play("trash");
+    this.float(TRASH_POS.x, TRASH_POS.y - 24, "−₱20", "#fecaca");
+    this.hooks?.onToast(`Dumped ${dishShort(item.dishId)} (−₱20).`);
+    this.emitHud();
+  }
+
+  private spawnCustomer(): void {
+    const dayLength = getDayConfig(this.currentDay).shiftDurationSec;
+    const profile = spawnProfile(this.currentDay, this.shiftElapsed, dayLength);
+    let archetypeId = rollArchetype(profile.weights);
+    if (this.currentDay === 1 && this.customerSeq === 0) archetypeId = "estudyante";
+    const arch = CUSTOMER_ARCHETYPES[archetypeId];
+    const patience = arch.maxPatienceSec * this.mods.patienceMultiplier;
+    this.customerSeq += 1;
+    this.customers.push({
+      id: `guest-${this.currentDay}-${this.customerSeq}`,
+      archetypeId,
+      phase: "queued",
+      tableId: null,
+      patienceSec: patience,
+      maxPatienceSec: patience,
+      hearts: arch.maxHearts,
+      maxHearts: arch.maxHearts,
+      patiencePausedSec: 0,
+      eatRemainingSec: 0,
+      reassured: false,
+      order: null,
+    });
+  }
+
+  private tickSpawn(delta: number): void {
+    const dayLength = getDayConfig(this.currentDay).shiftDurationSec;
+    const profile = spawnProfile(this.currentDay, this.shiftElapsed, dayLength);
+    if (this.queuedCustomers().length >= profile.queueCap || this.shiftTimeRemainingSec < 8) return;
+    this.spawnTimer -= delta;
+    if (this.spawnTimer > 0) return;
+    this.spawnCustomer();
+    this.spawnTimer = profile.intervalSec * (0.88 + Math.random() * 0.28);
+  }
+
+  private tickAtmosphere(delta: number): void {
+    this.steamAcc += delta;
+    this.sizzleAcc -= delta;
+    let frying = false;
+    for (const [id, station] of this.timerSystem.stations) {
+      if (station.riceState === "cooking" && this.steamAcc > 0.45) {
+        this.steam(STATION_POS.rice_cooker.x, STATION_POS.rice_cooker.y - 20, 0xfff7ed);
+      }
+      for (const slot of station.slots) {
+        if (slot.state !== "cooking") continue;
+        if (this.steamAcc > 0.45) this.steam(STATION_POS[id].x, STATION_POS[id].y - 10, 0xe7e5e4);
+        if (id === "kawali" || id === "ihawan") frying = true;
+      }
+    }
+    if (this.steamAcc > 0.45) this.steamAcc = 0;
+    if (frying && this.sizzleAcc <= 0) {
+      this.hooks?.audio.play("sizzle");
+      this.sizzleAcc = 1.6;
+    }
+  }
+
+  private tickCounterMelt(delta: number): void {
+    for (const slot of this.counterSlots) {
+      if (!slot || slot.remainingHoldSec === null || slot.quality === "burnt") continue;
+      slot.remainingHoldSec = Math.max(0, slot.remainingHoldSec - delta);
+      if (slot.remainingHoldSec === 0) {
+        slot.quality = "burnt";
+        this.hooks?.audio.play("burn");
+        this.hooks?.onToast("Halo-Halo melted on the counter. Dump it (−₱20).");
+      }
+    }
+  }
+
+  private syncActors(): void {
+    const alive = new Set(this.customers.map((customer) => customer.id));
+    for (const [id, actor] of this.actors) {
+      if (alive.has(id)) continue;
+      actor.destroy();
+      this.actors.delete(id);
+    }
+    const queue = this.queuedCustomers();
+    for (const customer of this.customers) {
+      let actor = this.actors.get(customer.id);
+      if (!actor) {
+        actor = new CustomerActor(this, customer.archetypeId);
+        this.actors.set(customer.id, actor);
+        actor.container.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+          this.onCustomerDown(customer.id, pointer);
+        });
+      }
+      const selected = this.selectedCustomerId === customer.id || this.drag?.id === customer.id;
+      actor.sync(customer, selected);
+      if (this.drag?.id === customer.id && this.drag.moved) continue;
+      if (customer.phase === "queued") {
+        const index = Math.max(0, queue.findIndex((entry) => entry.id === customer.id));
+        actor.setPosition(QUEUE_X, QUEUE_Y[index] ?? QUEUE_Y[QUEUE_Y.length - 1]);
+      } else if (customer.tableId) {
+        const table = this.tableViews.find((entry) => entry.tableId === customer.tableId);
+        if (table) actor.setPosition(table.x - 88, table.y + 6);
+      }
+    }
+  }
+
+  private refreshStations(): void {
+    const needed = new Set(this.neededDishes());
+    for (const [id, view] of this.stationViews) {
+      const station = this.timerSystem.stations.get(id);
+      if (!station) continue;
+      const urgent = station.slots.some((slot) => slot.needsBaste);
+      view.baste.setVisible(urgent);
+      if (urgent) {
+        if (!view.baste.input?.enabled) view.baste.setInteractive({ useHandCursor: true });
+        view.baste.setScale(1 + Math.sin(this.shiftElapsed * 12) * 0.06);
+      } else if (view.baste.input?.enabled) {
+        view.baste.disableInteractive();
+      }
+
+      if (id === "rice_cooker") {
+        if (station.riceState === "cooking") {
+          const pct = Math.min(1, station.riceElapsed / Math.max(0.1, station.riceTarget));
+          view.status.setText("Steaming garlic rice…");
+          view.bars[0]?.fill.setDisplaySize(148 * pct, 8);
+          view.bars[0]?.caption.setText(`${Math.ceil(station.riceTarget - station.riceElapsed)}s`);
+          view.card.setFillStyle(0x4a2c1a, 0.96);
+        } else if (station.riceScoops > 0) {
+          view.status.setText(`Rice ready · ${station.riceScoops} scoops`);
+          view.bars[0]?.fill.setDisplaySize(148, 8);
+          view.bars[0]?.caption.setText("stays warm");
+          view.card.setFillStyle(0x3f6212, 0.96);
+        } else {
+          view.status.setText("Idle — tap to cook rice");
+          view.bars[0]?.fill.setDisplaySize(0, 8);
+          view.bars[0]?.caption.setText("");
+          view.card.setFillStyle(0x3a271c, 0.96);
+        }
+      }
+
+      station.slots.forEach((slot, index) => {
+        const bar = view.bars[index];
+        if (!bar || id === "rice_cooker") return;
+        const caption = slot.activeDishId ? dishShort(slot.activeDishId) : "";
+        if (slot.state === "cooking") {
+          const pct = Math.min(1, slot.elapsedSec / Math.max(0.1, slot.targetCookSec));
+          bar.fill.setDisplaySize(148 * pct, 8);
+          bar.caption.setText(slot.needsBaste ? "BASTE" : caption);
+          view.card.setFillStyle(0x4a2c1a, 0.96);
+        } else if (slot.state === "ready" || slot.state === "overcooked") {
+          bar.fill.setDisplaySize(148, 8);
+          const left = slot.burnAtSec === null ? "" : `${Math.max(0, Math.ceil(slot.burnAtSec - slot.elapsedSec))}s`;
+          bar.caption.setText(slot.state === "overcooked" ? `${caption} soft` : `${caption} ${left}`.trim());
+          view.card.setFillStyle(slot.state === "overcooked" ? 0x9a3412 : 0x3f6212, 0.96);
+        } else if (slot.state === "burnt") {
+          bar.fill.setDisplaySize(148, 8);
+          bar.caption.setText("BURNT");
+          view.card.setFillStyle(0x450a0a, 0.96);
+        } else {
+          bar.fill.setDisplaySize(0, 8);
+          bar.caption.setText("");
+        }
+      });
+
+      if (id !== "rice_cooker") {
+        const summary = this.slotSummary(station.slots);
+        view.status.setText(
+          id === "ihawan" && this.currentDay < 4 && station.slots.every((slot) => slot.state === "idle")
+            ? "Locked until Day 4"
+            : summary
+        );
+        if (station.slots.every((slot) => slot.state === "idle")) view.card.setFillStyle(0x3a271c, 0.96);
+      }
+
+      const hot =
+        STATIONS[id].dishIds.some((dishId) => needed.has(dishId)) &&
+        (station.slots.some((slot) => slot.state === "idle" || slot.state === "ready") || station.riceScoops > 0);
+      view.card.setStrokeStyle(hot || urgent ? 4 : 3, urgent ? 0xfecaca : hot ? 0xfde68a : STATIONS[id].color);
+    }
+  }
+
+  private slotSummary(slots: CookSlot[]): string {
+    const active = slots.filter((slot) => slot.state !== "idle");
+    if (active.length === 0) return "Idle — tap to cook";
+    return active
+      .map((slot) => {
+        const name = slot.activeDishId ? dishShort(slot.activeDishId) : "Food";
+        if (slot.state === "cooking") return slot.needsBaste ? `${name} BASTE` : `${name}…`;
+        if (slot.state === "ready") return `${name} ×${slot.servingsRemaining}`;
+        if (slot.state === "overcooked") return `${name} soft`;
+        return `${name} burnt`;
+      })
+      .join("  ");
+  }
+
+  private refreshTables(): void {
+    const selecting = this.selectedCustomerId !== null;
+    for (const table of this.tableViews) {
+      const customer = table.occupant;
+      if (!table.unlocked) {
+        table.label.setText("4th table · ₱250");
+        table.reassure.setVisible(false);
+        table.reassure.disableInteractive();
+        continue;
+      }
+      if (table.needsCleaning) {
+        table.card.setFillStyle(0x44403c, 0.95);
+        table.label.setText(`Table ${table.tableId} · Dirty`);
+        table.patience.setDisplaySize(0, 7);
+        table.stains.setVisible(true);
+      } else if (!customer) {
+        table.card.setFillStyle(0x7c2d12, 0.96);
+        table.label.setText(selecting ? `Table ${table.tableId} · Seat here` : `Table ${table.tableId} · Open`);
+        table.patience.setDisplaySize(0, 7);
+        table.stains.setVisible(false);
+        table.card.setStrokeStyle(selecting ? 4 : 3, selecting ? 0x86efac : 0xd97706);
+      } else {
+        table.stains.setVisible(false);
+        table.card.setFillStyle(0x9a3412, 0.96);
+        table.card.setStrokeStyle(3, 0xf59e0b);
+        table.label.setText(`T${table.tableId} ${GUEST_SHORT[customer.archetypeId]}  ${"♥".repeat(customer.hearts)}`);
+        const pct = customer.maxPatienceSec <= 0 ? 0 : customer.patienceSec / customer.maxPatienceSec;
+        table.patience.setDisplaySize(150 * Math.max(0, Math.min(1, pct)), 7);
+        const paused = customer.patiencePausedSec > 0 || this.feverOn;
+        table.patience.setFillStyle(paused ? 0x38bdf8 : pct > 0.5 ? 0x22c55e : pct > 0.25 ? 0xf59e0b : 0xef4444);
+      }
+      const showReassure = Boolean(customer && customer.phase === "waiting_food" && !customer.reassured);
+      table.reassure.setVisible(showReassure);
+      if (showReassure) table.reassure.setInteractive({ useHandCursor: true });
+      else table.reassure.disableInteractive();
+      this.refreshBubble(table);
+    }
+  }
+
+  private refreshBubble(table: TableView): void {
+    const customer = table.occupant;
+    let sig = table.needsCleaning ? "dirty" : "empty";
+    if (customer && !table.needsCleaning) {
+      const items = customer.order?.items.map((item) => `${item.dishId}:${item.delivered ? 1 : 0}`).join(",") ?? "";
+      sig = `${customer.phase}|${items}`;
+    }
+    if (sig === table.bubbleSig) return;
+    table.bubbleSig = sig;
+    table.bubble.removeAll(true);
+    if (!customer || table.needsCleaning || customer.phase === "queued" || customer.phase === "paying") return;
+
+    if (customer.phase === "browsing" || customer.phase === "eating") {
+      const note = this.add
+        .text(0, 0, customer.phase === "browsing" ? "Browsing…" : "Sarap!", {
+          fontFamily: FONT,
+          fontSize: "13px",
+          fontStyle: "bold",
+          color: "#431407",
+          backgroundColor: "#fff7ed",
+          padding: { x: 8, y: 4 },
+        })
+        .setOrigin(0.5);
+      table.bubble.add(note);
+      return;
+    }
+    if (!customer.order) return;
+    const items = customer.order.items;
+    const width = Math.max(108, items.length * 84);
+    const bg = new Phaser.GameObjects.Graphics(this);
+    bg.fillStyle(0xfff7ed, 0.97);
+    bg.fillRoundedRect(-width / 2, -48, width, 64, 12);
+    bg.fillStyle(0xfff7ed, 0.97);
+    bg.fillTriangle(-8, 16, 8, 16, 0, 26);
+    bg.lineStyle(2, 0xd97706, 1);
+    bg.strokeRoundedRect(-width / 2, -48, width, 64, 12);
+    table.bubble.add(bg);
+    items.forEach((item, index) => {
+      const x = -width / 2 + 42 + index * 84;
+      const icon = makeDishGraphic(this, item.dishId, 28, "perfect");
+      icon.setPosition(x, -24);
+      icon.setAlpha(item.delivered ? 0.35 : 1);
+      const label = this.add
+        .text(x, 4, dishShort(item.dishId), {
+          fontFamily: FONT,
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: item.delivered ? "#a8a29e" : "#431407",
+        })
+        .setOrigin(0.5);
+      table.bubble.add(icon);
+      table.bubble.add(label);
+    });
+  }
+
+  private refreshCounter(force = false): void {
+    const sig = this.counterSlots
+      .map((slot) => (slot ? `${slot.dishId}:${slot.quality}:${Math.ceil(slot.remainingHoldSec ?? -1)}` : "_"))
+      .join("|");
+    if (!force && sig === this.counterSig) return;
+    this.counterSig = sig;
+    for (const icon of this.counterIcons) icon.destroy();
+    this.counterIcons = [];
+    const labels: string[] = [];
+    this.counterSlots.forEach((slot, index) => {
+      if (!slot) {
+        labels.push("·");
+        return;
+      }
+      const span = this.counterSlots.length;
+      const x = COUNTER_POS.x + (index - (span - 1) / 2) * 58;
+      const icon = makeDishGraphic(this, slot.dishId, 26, slot.quality);
+      icon.setPosition(x, COUNTER_POS.y + 6);
+      icon.setDepth(12);
+      this.add.existing(icon);
+      this.counterIcons.push(icon);
+      labels.push(slot.quality === "burnt" ? "burnt" : dishShort(slot.dishId));
+    });
+    this.counterText?.setText(labels.map((label) => `[${label}]`).join("  "));
+  }
+
+  private drawMarkers(): void {
+    if (!this.markers || !this.alingNena) return;
+    this.markers.clear();
+    const points = this.alingNena.getQueuePoints();
+    if (points.length > 0) {
+      this.markers.lineStyle(2, 0xfde68a, 0.8);
+      this.markers.beginPath();
+      this.markers.moveTo(this.alingNena.x, this.alingNena.y);
+      for (const point of points) this.markers.lineTo(point.x, point.y);
+      this.markers.strokePath();
+    }
+    this.markerLabels.forEach((label, index) => {
+      const point = points[index];
+      if (!point) {
+        label.setVisible(false);
+        return;
+      }
+      this.markers?.fillStyle(index === 0 ? 0xf97316 : 0xfde68a, 1);
+      this.markers?.fillCircle(point.x, point.y, 11);
+      this.markers?.lineStyle(2, 0x7c2d12, 1);
+      this.markers?.strokeCircle(point.x, point.y, 11);
+      label.setPosition(point.x, point.y);
+      label.setText(String(index + 1));
+      label.setVisible(true);
+    });
+  }
+
+  private finishShift(kind: "time" | "strikes"): void {
+    if (this.shiftEnded) return;
+    this.shiftEnded = true;
+    this.closeRecipeMenu();
+    this.alingNena?.clearQueue();
+    for (const customer of [...this.customers]) {
+      if (customer.phase === "eating" && customer.order) {
+        this.orderSystem.collectPayment(
+          customer.order,
+          customer.hearts,
+          customer.maxHearts,
+          this.orderSystem.isFeverActive
+        );
+      }
+    }
+    const stars = kind === "strikes" ? 0 : this.orderSystem.evaluateShiftStars();
+    const passed = kind !== "strikes" && stars >= 1;
+    const cfg = getDayConfig(this.currentDay);
+    const stats = this.orderSystem.stats();
+    this.emitHud();
+    this.hooks?.onShiftEnd({
+      day: this.currentDay,
+      theme: cfg.theme,
+      passed,
+      reason: passed ? "cleared" : kind === "strikes" ? "strikes" : "quota",
+      stars,
+      pesos: this.orderSystem.currentPesos,
+      quota: cfg.quotaStars,
+      tips: stats.tips,
+      comboBonus: stats.comboBonus,
+      sabayCount: stats.sabayCount,
+      maxCombo: stats.maxCombo,
+      walkouts: stats.walkouts,
+      dishesServed: stats.dishesServed,
+      trashCount: stats.trashCount,
+    });
+  }
+
+  private emitHud(): void {
+    if (!this.hooks) return;
+    const cfg = getDayConfig(this.currentDay);
+    const profile = spawnProfile(this.currentDay, this.shiftElapsed, cfg.shiftDurationSec);
+    const orders = this.tableViews.flatMap((table) => {
+      const customer = table.occupant;
+      if (!customer) return [];
+      if (customer.phase === "browsing") return [{ tableId: table.tableId, label: "Browsing…", urgent: false }];
+      if (customer.phase === "eating") return [{ tableId: table.tableId, label: "Eating", urgent: false }];
+      if (customer.phase !== "order_ready" && customer.phase !== "waiting_food") return [];
+      const label =
+        customer.order?.items.map((item) => `${item.delivered ? "✓ " : ""}${dishShort(item.dishId)}`).join(" + ") ??
+        "…";
+      return [{ tableId: table.tableId, label, urgent: customer.hearts <= 1 }];
+    });
+    const tray =
+      this.alingNena?.getTrayItems().map((item) => ({
+        name: item.quality === "burnt" ? `Burnt ${dishShort(item.dishId)}` : dishShort(item.dishId),
+        color: hexColor(MENU_DISHES[item.dishId].accentColor),
+        spoiled: item.quality === "burnt",
+        warn: item.remainingHoldSec !== null && item.remainingHoldSec < 4,
+      })) ?? [];
+    this.hooks.onHud(
+      this.orderSystem.buildHudSnapshot(this.shiftTimeRemainingSec, profile.rush, {
+        theme: cfg.theme,
+        bankPesos: this.hooks.getBank(),
+        hint: this.hintLine(),
+        orders,
+        tray,
+        queueCount: this.queuedCustomers().length,
+        statusLine: `Day ${this.currentDay}, ${formatClock(this.shiftTimeRemainingSec)} left, ${formatPeso(this.orderSystem.currentPesos)}, strikes ${this.orderSystem.strikes}, queue ${this.queuedCustomers().length}`,
+      })
+    );
+  }
+
+  private hintLine(): string {
+    if (this.orderSystem.isFeverActive) return "Fever! Patience is frozen — plate and serve everything you can.";
+    const queued = this.queuedCustomers();
+    const open = this.tableViews.some((table) => table.unlocked && !table.occupant && !table.needsCleaning);
+    if (this.currentDay === 1) {
+      if (queued.length > 0 && open && !this.tableViews.some((table) => table.occupant)) {
+        return "Tap an open table to seat the guest, or tap the guest and then a table.";
+      }
+      if (this.tableViews.some((table) => table.occupant?.phase === "order_ready")) {
+        return "Tap the table so Aling Nena takes the order.";
+      }
+      const rice = this.timerSystem.stations.get("rice_cooker");
+      const wantsRice = this.neededDishes().some((id) => MENU_DISHES[id].requiresRiceBase);
+      if (wantsRice && rice && rice.riceScoops === 0 && rice.riceState !== "cooking") {
+        return "Start the rice cooker. Tapsilog and Adobo need garlic rice.";
+      }
+      if (this.tableViews.some((table) => table.needsCleaning)) return "Tap a dirty table to bus the plates.";
+      if ((this.alingNena?.getTrayItems().length ?? 0) > 0) return "Tap the table to serve the dish in your hands.";
+    }
+    if (queued.length > 0 && open) return "Seat guests: tap a table, tap a guest twice, or drag them.";
+    if (this.tableViews.some((table) => table.needsCleaning)) return "Bus dirty tables before the queue loses patience.";
+    return "Chain seats, cooks, serves, or cleans. A 5x chain starts Fever.";
+  }
+
+  private neededDishes(): DishId[] {
+    const ids: DishId[] = [];
+    for (const table of this.tableViews) {
+      const customer = table.occupant;
+      if (!customer?.order) continue;
+      if (customer.phase !== "waiting_food" && customer.phase !== "order_ready") continue;
+      for (const item of customer.order.items) {
+        if (!item.delivered) ids.push(item.dishId);
+      }
+    }
+    return ids;
+  }
+
+  private previewPickup(stationId: StationId): CookSlot | undefined {
+    const station = this.timerSystem.stations.get(stationId);
+    if (!station) return undefined;
+    const ready = station.slots.filter(
+      (slot) =>
+        slot.activeDishId && (slot.state === "ready" || slot.state === "overcooked" || slot.state === "burnt")
+    );
+    const servable = ready.filter((slot) => slot.state !== "burnt");
+    const pool = servable.length > 0 ? servable : ready;
+    const needed = this.neededDishes();
+    return (
+      pool.find((slot) => slot.activeDishId && needed.includes(slot.activeDishId) && slot.state !== "burnt") ||
+      pool.find((slot) => slot.state === "ready") ||
+      pool.find((slot) => slot.state === "overcooked") ||
+      pool[0]
+    );
+  }
+
+  private slotReady(stationId: StationId): boolean {
+    return Boolean(this.previewPickup(stationId));
+  }
+
+  private queuedCustomers(): CustomerRuntime[] {
+    return this.customers.filter((customer) => customer.phase === "queued");
+  }
+
+  private enqueueArrive(stationId: StationId, onArrive: () => void): void {
+    const pos = STATION_POS[stationId];
+    this.enqueue({
+      kind: "station",
+      targetId: stationId,
+      x: pos.x,
+      y: pos.y + 86,
+      onArrive,
+    });
+  }
+
+  private enqueue(action: Parameters<AlingNena["enqueueAction"]>[0]): boolean {
+    if (!this.alingNena) return false;
+    const ok = this.alingNena.enqueueAction(action);
+    if (!ok) this.hooks?.onToast("Only 3 actions fit in the queue.");
+    else this.hooks?.audio.play("click");
+    return ok;
+  }
+
+  private openChoiceMenu(stationId: StationId, recipes: RecipeChoice[], includePickup: boolean): void {
+    this.closeRecipeMenu();
+    const pos = STATION_POS[stationId];
+    const dir = pos.x > 900 ? -1 : 1;
+    const x = pos.x + dir * 130;
+    const options: { label: string; run: () => void }[] = [];
+    if (includePickup) {
+      options.push({
+        label: "Pick up",
+        run: () => this.enqueueArrive(stationId, () => this.pickupStation(stationId)),
       });
     }
-    this.emitHudSync();
+    for (const recipe of recipes) {
+      options.push({
+        label: recipe.label,
+        run: () => this.enqueueArrive(stationId, () => this.beginCook(stationId, recipe.dishId)),
+      });
+    }
+    options.push({ label: "Cancel", run: () => undefined });
+    options.forEach((option, index) => {
+      const y = pos.y - 36 + index * 34;
+      const bg = this.add
+        .rectangle(x, y, 176, 30, 0x3b2618, 0.98)
+        .setStrokeStyle(2, 0xf59e0b)
+        .setDepth(300)
+        .setInteractive({ useHandCursor: true });
+      const text = this.add
+        .text(x, y, option.label, {
+          fontFamily: FONT,
+          fontSize: "13px",
+          fontStyle: "bold",
+          color: "#fff7ed",
+        })
+        .setOrigin(0.5)
+        .setDepth(301);
+      bg.on("pointerdown", () => {
+        option.run();
+        this.time.delayedCall(0, () => this.closeRecipeMenu());
+      });
+      this.recipeButtons.push(bg, text);
+    });
+  }
+
+  private closeRecipeMenu(): void {
+    for (const button of this.recipeButtons) button.destroy();
+    this.recipeButtons = [];
+  }
+
+  private onCustomerDown(id: string, pointer: Phaser.Input.Pointer): void {
+    if (!this.canAct()) return;
+    const customer = this.customers.find((entry) => entry.id === id);
+    if (!customer || customer.phase !== "queued") return;
+    this.closeRecipeMenu();
+    this.drag = { id, originX: pointer.worldX, originY: pointer.worldY, moved: false };
+  }
+
+  private readonly onPointerMove = (pointer: Phaser.Input.Pointer): void => {
+    if (!this.drag) return;
+    const dx = pointer.worldX - this.drag.originX;
+    const dy = pointer.worldY - this.drag.originY;
+    if (!this.drag.moved && Math.hypot(dx, dy) > 14) this.drag.moved = true;
+    if (!this.drag.moved) return;
+    this.actors.get(this.drag.id)?.setPosition(pointer.worldX, pointer.worldY);
+  };
+
+  private readonly onPointerUp = (pointer: Phaser.Input.Pointer): void => {
+    if (!this.drag) return;
+    const drag = this.drag;
+    this.drag = null;
+    if (!this.canAct()) return;
+    if (drag.moved) {
+      const table = this.tableAt(pointer.worldX, pointer.worldY);
+      if (table?.unlocked && !table.occupant && !table.needsCleaning) this.enqueueSeat(drag.id, table);
+      return;
+    }
+    if (this.selectedCustomerId === drag.id) {
+      const open = this.tableViews.find((table) => table.unlocked && !table.occupant && !table.needsCleaning);
+      this.selectedCustomerId = null;
+      if (!open) this.hooks?.onToast("No clean table is open.");
+      else this.enqueueSeat(drag.id, open);
+      return;
+    }
+    this.selectedCustomerId = drag.id;
+    this.hooks?.onToast("Tap a glowing table, or tap the guest again to auto-seat.");
+  };
+
+  private tableAt(x: number, y: number): TableView | undefined {
+    return this.tableViews.find(
+      (table) => Math.abs(table.x - x) <= TABLE_W / 2 && Math.abs(table.y - y) <= TABLE_H / 2
+    );
+  }
+
+  private noteCombo(
+    step: { comboCount: number; bonusPesos: number; feverTriggered: boolean },
+    x: number,
+    y: number
+  ): void {
+    if (step.bonusPesos <= 0) return;
+    this.float(x, y, `${step.comboCount}× +₱${step.bonusPesos}`, "#fde68a");
+    this.hooks?.audio.play("combo", 0.8 + Math.min(5, step.comboCount) * 0.08);
+  }
+
+  private floatAtCustomer(customer: CustomerRuntime, message: string): void {
+    const actor = this.actors.get(customer.id);
+    const table = this.tableViews.find((entry) => entry.tableId === customer.tableId);
+    this.float(actor?.container.x ?? table?.x ?? QUEUE_X, (actor?.container.y ?? table?.y ?? 400) - 36, message);
+  }
+
+  private float(x: number, y: number, message: string, color = "#fff7ed"): void {
+    const text = this.add
+      .text(x, y, message, {
+        fontFamily: FONT,
+        fontSize: "15px",
+        fontStyle: "bold",
+        color,
+        stroke: "#1c1917",
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setDepth(260);
+    this.tweens.add({
+      targets: text,
+      y: y - 36,
+      alpha: 0,
+      duration: 900,
+      ease: "Quad.easeOut",
+      onComplete: () => text.destroy(),
+    });
+  }
+
+  private burst(x: number, y: number, color: number, count: number): void {
+    for (let i = 0; i < count; i += 1) {
+      const dot = this.add.circle(x, y, 2 + Math.random() * 2.5, color, 0.9).setDepth(250);
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 16 + Math.random() * 36;
+      this.tweens.add({
+        targets: dot,
+        x: x + Math.cos(angle) * dist,
+        y: y + Math.sin(angle) * dist - 12,
+        alpha: 0,
+        duration: 480 + Math.random() * 280,
+        onComplete: () => dot.destroy(),
+      });
+    }
+  }
+
+  private steam(x: number, y: number, color: number): void {
+    const puff = this.add.circle(x + (Math.random() * 18 - 9), y, 4, color, 0.35).setDepth(70);
+    this.tweens.add({
+      targets: puff,
+      y: y - 26,
+      alpha: 0,
+      scale: 1.8,
+      duration: 700,
+      onComplete: () => puff.destroy(),
+    });
   }
 
   private removeCustomer(id: string): void {
-    const idx = this.customers.findIndex((c) => c.id === id);
-    if (idx !== -1) this.customers.splice(idx, 1);
-  }
-
-  private refreshStationVisuals(): void {
-    for (const [stationId, view] of this.stationViews.entries()) {
-      const runtime = this.timerSystem.stations.get(stationId);
-      if (!runtime) continue;
-
-      const dishName = runtime.activeDishId
-        ? MENU_DISHES[runtime.activeDishId].name
-        : "";
-
-      if (runtime.state === "idle") {
-        view.statusText.setText("Idle — Tap to cook");
-        view.progressFill.setDisplaySize(0, 10);
-      } else if (runtime.state === "cooking") {
-        const pct = Math.min(1, runtime.elapsedSec / runtime.targetCookSec);
-        view.statusText.setText(
-          runtime.needsBaste ? `BASTE ${dishName}!` : `Cooking ${dishName}...`
-        );
-        view.progressFill.setDisplaySize(168 * pct, 10);
-      } else if (runtime.state === "ready") {
-        view.statusText.setText(
-          `READY: ${dishName} (${runtime.servingsRemaining}x)`
-        );
-        view.progressFill.setDisplaySize(168, 10);
-      } else if (runtime.state === "overcooked") {
-        view.statusText.setText(`OVERCOOKED: ${dishName}`);
-        view.progressFill.setDisplaySize(168, 10);
-      } else {
-        view.statusText.setText("BURNT! Tap to clear");
-        view.progressFill.setDisplaySize(168, 10);
-      }
+    const index = this.customers.findIndex((customer) => customer.id === id);
+    if (index >= 0) this.customers.splice(index, 1);
+    const actor = this.actors.get(id);
+    if (actor) {
+      actor.destroy();
+      this.actors.delete(id);
     }
   }
 
-  private refreshTableVisuals(): void {
-    for (const table of this.tableViews) {
-      if (!table.unlocked) continue;
-
-      if (table.needsCleaning) {
-        table.labelText.setText(`Table ${table.tableId} — Dirty Plates`);
-        table.orderText.setText("Tap to clean table");
-        table.patienceFill.setDisplaySize(0, 9);
-        continue;
-      }
-
-      if (!table.occupant) {
-        table.labelText.setText(`Table ${table.tableId} — Open`);
-        table.orderText.setText("Tap to seat guest");
-        table.patienceFill.setDisplaySize(0, 9);
-        continue;
-      }
-
-      const c = table.occupant;
-      const arch = CUSTOMER_ARCHETYPES[c.archetypeId];
-      table.labelText.setText(`T${table.tableId}: ${arch.name} (${"♥".repeat(c.hearts)})`);
-
-      if (c.phase === "browsing") {
-        table.orderText.setText("Browsing menu...");
-      } else if (c.phase === "eating") {
-        table.orderText.setText("Eating happily...");
-      } else if (c.order) {
-        const wanted = c.order.items
-          .filter((i) => !i.delivered)
-          .map((i) => MENU_DISHES[i.dishId].name)
-          .join(" + ");
-        table.orderText.setText(wanted ? `Wants: ${wanted}` : "Served!");
-      }
-
-      const pct = Math.max(0, Math.min(1, c.patienceSec / c.maxPatienceSec));
-      table.patienceFill.setDisplaySize(168 * pct, 9);
-      table.patienceFill.setFillStyle(
-        pct > 0.5 ? 0x22c55e : pct > 0.25 ? 0xf59e0b : 0xef4444
-      );
-    }
-  }
-
-  private refreshQueueVisual(): void {
-    if (!this.queueCustomer) {
-      this.queueBadge.setText("No guest waiting\n(spawning soon...)");
-      return;
-    }
-    const arch = CUSTOMER_ARCHETYPES[this.queueCustomer.archetypeId];
-    const hearts = "♥".repeat(this.queueCustomer.hearts);
-    this.queueBadge.setText(`${arch.name}\n${hearts}\nTap to seat!`);
-  }
-
-  private emitHudSync(): void {
-    const rushWave =
-      this.shiftTimeRemainingSec < 35
-        ? "fiesta"
-        : this.shiftTimeRemainingSec < 75
-          ? "lunch"
-          : "calm";
-
-    this.bridge?.emit({
-      type: "HUD_SYNC",
-      payload: this.orderSystem.buildHudSnapshot(
-        this.shiftTimeRemainingSec,
-        rushWave
-      ),
-    });
-  }
-
-  private finishShift(passed: boolean): void {
-    this.shiftEnded = true;
-    this.bridge?.emit({
-      type: "SHIFT_END",
-      passed,
-      stars: this.orderSystem.evaluateShiftStars(),
-      pesos: this.orderSystem.currentPesos,
-    });
+  private canAct(): boolean {
+    return Boolean(this.simActive && !this.paused && !this.shiftEnded && this.hooks);
   }
 }
