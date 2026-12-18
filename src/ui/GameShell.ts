@@ -3,18 +3,9 @@ import { getDayConfig, SHOP_UPGRADES } from "../data/days";
 import { MENU_DISHES } from "../data/menu";
 import type { CampaignSave } from "../systems/SaveSystem";
 import type { DishId, ShiftReport } from "../types/game";
-import { escapeHtml, formatClock, formatPeso, hexColor } from "../utils/format";
-
-const DISH_EMOJI: Record<DishId, string> = {
-  tapsilog: "🍳",
-  sagot_gulaman: "🧋",
-  pork_adobo: "🍲",
-  lumpiang_shanghai: "🥟",
-  pancit_canton: "🍜",
-  sinigang_na_baboy: "🥣",
-  pork_bbq: "🍖",
-  halo_halo: "🍧",
-};
+import { renderNenaDataUrl, renderNpcDataUrl } from "../graphics/animeCharacters";
+import { renderDishDataUrl } from "../graphics/animeFood";
+import { escapeHtml, formatClock, formatPeso } from "../utils/format";
 
 export interface ShellHandlers {
   onNewGame(): void;
@@ -71,6 +62,24 @@ export class GameShell {
       action?.();
     });
     this.on("btn-confirm-no", () => this.closeConfirm());
+    this.hydrateAnimeArt();
+  }
+
+  private hydrateAnimeArt(): void {
+    const heroImg = document.getElementById("title-nena-art") as HTMLImageElement | null;
+    if (heroImg) heroImg.src = renderNenaDataUrl("serve");
+    const hudAvatar = document.getElementById("hud-nena-avatar") as HTMLImageElement | null;
+    if (hudAvatar) hudAvatar.src = renderNenaDataUrl("idle");
+    const titleDishes = document.getElementById("title-dishes");
+    if (titleDishes) {
+      const showcase: DishId[] = ["tapsilog", "pork_adobo", "sinigang_na_baboy", "pork_bbq", "halo_halo"];
+      titleDishes.innerHTML = showcase
+        .map(
+          (id) =>
+            `<img class="title-dish-badge" src="${renderDishDataUrl(id, "perfect")}" alt="${escapeHtml(MENU_DISHES[id].name)}" title="${escapeHtml(MENU_DISHES[id].name)}" />`
+        )
+        .join("");
+    }
   }
 
   showTitle(save: CampaignSave | null): void {
@@ -103,14 +112,14 @@ export class GameShell {
       const dishes = day.newDishUnlocks
         .map((id) => {
           const dish = MENU_DISHES[id];
-          return `<div class="dish-pill"><span class="swatch" style="--c:${hexColor(dish.accentColor)}"></span>${DISH_EMOJI[id]} ${escapeHtml(dish.name)} · ${formatPeso(dish.pricePesos)}</div>`;
+          return `<div class="dish-pill"><img class="pill-art" src="${renderDishDataUrl(id, "perfect")}" alt="" />${escapeHtml(dish.name)} · ${formatPeso(dish.pricePesos)}</div>`;
         })
         .join("");
       const guests = Object.values(CUSTOMER_ARCHETYPES)
         .filter((guest) => guest.unlockDay === day.day)
         .map(
           (guest) =>
-            `<div class="guest-pill"><span class="swatch" style="--c:${hexColor(guest.avatarColor)}"></span>${escapeHtml(guest.name)}</div>`
+            `<div class="guest-pill"><img class="pill-art" src="${renderNpcDataUrl(guest.id, "happy")}" alt="" />${escapeHtml(guest.name)}</div>`
         )
         .join("");
       unlocks.innerHTML = dishes + guests;

@@ -6,6 +6,9 @@ import { STATIONS, STATION_LIST } from "../data/stations";
 import { AlingNena } from "../entities/AlingNena";
 import { CustomerActor } from "../entities/CustomerActor";
 import { makeDishGraphic } from "../graphics/art";
+import { registerAnimeFoodTextures } from "../graphics/animeFood";
+import { registerAnimeCharacterTextures } from "../graphics/animeCharacters";
+import { registerAnimeEnvironmentTextures } from "../graphics/animeEnvironment";
 import type { SceneHooks } from "../game/hooks";
 import { OrderSystem } from "../systems/OrderSystem";
 import { cookSpecFor, recipesForStation, type RecipeChoice } from "../systems/recipes";
@@ -39,7 +42,7 @@ import {
   TRASH_POS,
 } from "./layout";
 
-const FONT = "\"Noto Sans\", \"Segoe UI\", sans-serif";
+const FONT = '"Fredoka", "Trebuchet MS", "Segoe UI", sans-serif';
 
 const GUEST_SHORT: Record<CustomerArchetypeId, string> = {
   estudyante: "Estudyante",
@@ -72,7 +75,7 @@ interface TableView {
   needsCleaning: boolean;
   occupant: CustomerRuntime | null;
   card: Phaser.GameObjects.Rectangle;
-  stains: Phaser.GameObjects.Graphics;
+  stains: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
   patience: Phaser.GameObjects.Rectangle;
   bubble: Phaser.GameObjects.Container;
@@ -110,6 +113,8 @@ export class KitchenScene extends Phaser.Scene {
   private recipeButtons: Phaser.GameObjects.GameObject[] = [];
   private markers: Phaser.GameObjects.Graphics | null = null;
   private markerLabels: Phaser.GameObjects.Text[] = [];
+  private banderitas: Phaser.GameObjects.Graphics | null = null;
+  private banderitaPhase = 0;
 
   private simActive = false;
   private paused = false;
@@ -178,10 +183,12 @@ export class KitchenScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor("#2a1810");
-    if (!this.simActive) return;
-
+    this.cameras.main.setBackgroundColor("#231815");
+    registerAnimeFoodTextures(this);
+    registerAnimeCharacterTextures(this);
+    registerAnimeEnvironmentTextures(this);
     this.drawFloor();
+    if (!this.simActive) return;
     this.createStations();
     this.createCounterAndTrash();
     this.createTables();
@@ -203,10 +210,13 @@ export class KitchenScene extends Phaser.Scene {
     );
 
     this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT - 16, "3 taps queued  ·  2 hands  ·  Basurahan −₱20  ·  5x chain = Fever", {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT - 16, "3 taps queued  ·  2 hands  ·  Basurahan −₱20  ·  5× chain = FEVER!", {
         fontFamily: FONT,
         fontSize: "12px",
-        color: "#fed7aa",
+        fontStyle: "bold",
+        color: "#fff8eb",
+        backgroundColor: "#231815cc",
+        padding: { x: 12, y: 3 },
       })
       .setOrigin(0.5)
       .setDepth(8);
@@ -226,8 +236,11 @@ export class KitchenScene extends Phaser.Scene {
   }
 
   update(_time: number, deltaMs: number): void {
+    const dt = Math.min(deltaMs / 1000, 0.1);
+    this.banderitaPhase += dt * 2.2;
+    this.drawBanderitas(this.banderitaPhase);
     if (!this.simActive || this.paused || this.shiftEnded || !this.alingNena || !this.hooks) return;
-    const delta = Math.min(deltaMs / 1000, 0.1);
+    const delta = dt;
     this.shiftElapsed += delta;
     this.shiftTimeRemainingSec = Math.max(0, this.shiftTimeRemainingSec - delta);
     this.orderSystem.tickFever(delta);
@@ -396,65 +409,65 @@ export class KitchenScene extends Phaser.Scene {
   }
 
   private drawFloor(): void {
-    const gfx = this.add.graphics();
-    const tile = 40;
-    for (let y = 0; y < GAME_HEIGHT; y += tile) {
-      for (let x = 0; x < GAME_WIDTH; x += tile) {
-        const kitchen = y < 320;
-        const alt = (Math.floor(x / tile) + Math.floor(y / tile)) % 2 === 0;
-        gfx.fillStyle(kitchen ? (alt ? 0x4a3428 : 0x3c2b22) : alt ? 0x6d4c36 : 0x5e412e, 1);
-        gfx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
-      }
-    }
-    for (let i = 0; i < 16; i += 1) {
-      gfx.fillStyle(i % 2 === 0 ? 0xea580c : 0xfacc15, 1);
-      gfx.fillRect(16 + i * 78, 86, 78, 14);
-    }
-    gfx.fillStyle(0x9a3412, 1);
-    gfx.fillRoundedRect(16, 312, GAME_WIDTH - 32, 14, 4);
-    gfx.fillStyle(0x166534, 1);
-    gfx.fillCircle(48, 168, 18);
-    gfx.fillCircle(GAME_WIDTH - 48, 168, 18);
-    gfx.fillStyle(0x14532d, 1);
-    gfx.fillCircle(36, 176, 11);
-    gfx.fillCircle(GAME_WIDTH - 36, 176, 11);
-    gfx.fillStyle(0xb45309, 1);
-    gfx.fillRoundedRect(QUEUE_X - 58, 332, 116, 28, 6);
-    gfx.fillStyle(0xfde68a, 1);
-    gfx.fillRect(QUEUE_X - 46, 344, 92, 4);
+    this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, "anime_bg_carinderia").setDepth(0);
+    this.banderitas = this.add.graphics().setDepth(3);
+    this.drawBanderitas(0);
+  }
 
-    this.add
-      .text(GAME_WIDTH / 2, 118, "ALING NENA'S CARINDERIA", {
-        fontFamily: FONT,
-        fontSize: "18px",
-        fontStyle: "bold",
-        color: "#fff7ed",
-      })
-      .setOrigin(0.5)
-      .setDepth(2);
+  private drawBanderitas(phase: number): void {
+    if (!this.banderitas) return;
+    const g = this.banderitas;
+    g.clear();
+    // Rope arc across top storefront
+    g.lineStyle(2.5, 0x231815, 0.9);
+    g.beginPath();
+    g.moveTo(18, 92);
+    for (let x = 18; x <= GAME_WIDTH - 18; x += 40) {
+      const sag = Math.sin((x / GAME_WIDTH) * Math.PI) * 14 + Math.sin(phase + x * 0.015) * 2.5;
+      g.lineTo(x, 92 + sag);
+    }
+    g.strokePath();
+
+    // Vibrant fiesta triangular banderitas gently swaying
+    const colors = [0xef4444, 0xfacc15, 0x0ea5e9, 0xec4899, 0x22c55e, 0xf97316];
+    let idx = 0;
+    for (let x = 36; x <= GAME_WIDTH - 48; x += 48) {
+      const sag = Math.sin((x / GAME_WIDTH) * Math.PI) * 14 + Math.sin(phase + x * 0.015) * 2.5;
+      const sway = Math.sin(phase * 1.4 + idx * 0.7) * 3.5;
+      const y = 92 + sag;
+      g.fillStyle(colors[idx % colors.length], 1);
+      g.fillTriangle(x - 14, y, x + 14, y, x + sway, y + 22);
+      g.lineStyle(2, 0x231815, 0.95);
+      g.strokeTriangle(x - 14, y, x + 14, y, x + sway, y + 22);
+      idx += 1;
+    }
   }
 
   private createStations(): void {
     for (const def of STATION_LIST) {
       const pos = STATION_POS[def.id];
+      this.add.image(pos.x, pos.y, `anime_station_${def.id}`).setDepth(4);
       const card = this.add
-        .rectangle(pos.x, pos.y, STATION_W, STATION_H, 0x3a271c, 0.96)
-        .setStrokeStyle(3, def.color)
-        .setDepth(4);
+        .rectangle(pos.x, pos.y, STATION_W, STATION_H, 0xfff8eb, 0.001)
+        .setStrokeStyle(3.5, 0x231815)
+        .setDepth(5);
       this.add
-        .text(pos.x, pos.y - 46, def.name, {
+        .text(pos.x, pos.y - 38, def.name, {
           fontFamily: FONT,
-          fontSize: "15px",
+          fontSize: "14px",
           fontStyle: "bold",
-          color: "#fff7ed",
+          color: "#fff8eb",
+          stroke: "#231815",
+          strokeThickness: 3.5,
         })
         .setOrigin(0.5)
         .setDepth(6);
       this.add
-        .text(pos.x, pos.y - 28, this.stationSubtitle(def.id), {
+        .text(pos.x + 24, pos.y - 14, this.stationSubtitle(def.id), {
           fontFamily: FONT,
-          fontSize: "11px",
-          color: "#fdba74",
+          fontSize: "10px",
+          fontStyle: "bold",
+          color: "#7c2d12",
         })
         .setOrigin(0.5)
         .setDepth(6);
@@ -462,14 +475,15 @@ export class KitchenScene extends Phaser.Scene {
       const slotCount = def.id === "kawali" ? this.mods.kawaliSlots : def.id === "ihawan" ? this.mods.grillSlots : 1;
       const bars: SlotBar[] = [];
       for (let index = 0; index < slotCount; index += 1) {
-        const y = pos.y + (slotCount === 1 ? 28 : 16 + index * 18);
-        this.add.rectangle(pos.x, y, 148, 8, 0x1c1917).setDepth(6);
-        const fill = this.add.rectangle(pos.x - 74, y, 0, 8, def.color).setOrigin(0, 0.5).setDepth(7);
+        const y = pos.y + (slotCount === 1 ? 34 : 20 + index * 19);
+        this.add.rectangle(pos.x + 24, y, 124, 9, 0x231815).setStrokeStyle(1.5, 0xfff8eb).setDepth(6);
+        const fill = this.add.rectangle(pos.x - 38, y, 0, 7, def.color).setOrigin(0, 0.5).setDepth(7);
         const caption = this.add
-          .text(pos.x, y - 10, "", {
+          .text(pos.x + 24, y - 10, "", {
             fontFamily: FONT,
             fontSize: "10px",
-            color: "#e7e5e4",
+            fontStyle: "bold",
+            color: "#231815",
           })
           .setOrigin(0.5)
           .setDepth(7);
@@ -477,23 +491,26 @@ export class KitchenScene extends Phaser.Scene {
       }
 
       const status = this.add
-        .text(pos.x, pos.y + 2, "Idle", {
+        .text(pos.x + 24, pos.y + 4, "Idle", {
           fontFamily: FONT,
-          fontSize: "12px",
-          color: "#fff7ed",
+          fontSize: "11px",
+          fontStyle: "bold",
+          color: "#231815",
           align: "center",
         })
         .setOrigin(0.5)
         .setDepth(7);
 
       const baste = this.add
-        .text(pos.x, pos.y - 78, "BASTE!", {
+        .text(pos.x, pos.y - 72, "★ BASTE! ★", {
           fontFamily: FONT,
           fontSize: "14px",
           fontStyle: "bold",
-          color: "#fff7ed",
-          backgroundColor: "#b91c1c",
-          padding: { x: 8, y: 3 },
+          color: "#fef08a",
+          backgroundColor: "#dc2626",
+          stroke: "#231815",
+          strokeThickness: 3,
+          padding: { x: 10, y: 4 },
         })
         .setOrigin(0.5)
         .setDepth(80)
@@ -529,41 +546,44 @@ export class KitchenScene extends Phaser.Scene {
   }
 
   private createCounterAndTrash(): void {
+    this.add.image(COUNTER_POS.x, COUNTER_POS.y, "anime_prop_counter").setDepth(4);
     const counter = this.add
-      .rectangle(COUNTER_POS.x, COUNTER_POS.y, 230, 84, 0x3b2618, 0.96)
-      .setStrokeStyle(3, 0xf59e0b)
+      .rectangle(COUNTER_POS.x, COUNTER_POS.y, 230, 84, 0xffffff, 0.001)
       .setDepth(5)
       .setInteractive({ useHandCursor: true });
     this.add
-      .text(COUNTER_POS.x, COUNTER_POS.y - 26, `Serving Counter · ${this.mods.counterSlots} slots`, {
+      .text(COUNTER_POS.x, COUNTER_POS.y - 28, `Turo-Turo Counter · ${this.mods.counterSlots} slots`, {
         fontFamily: FONT,
-        fontSize: "13px",
+        fontSize: "12px",
         fontStyle: "bold",
-        color: "#fde68a",
+        color: "#231815",
       })
       .setOrigin(0.5)
       .setDepth(6);
     this.counterText = this.add
-      .text(COUNTER_POS.x, COUNTER_POS.y + 28, "", {
+      .text(COUNTER_POS.x, COUNTER_POS.y + 30, "", {
         fontFamily: FONT,
-        fontSize: "11px",
-        color: "#fff7ed",
+        fontSize: "10px",
+        fontStyle: "bold",
+        color: "#7c2d12",
       })
       .setOrigin(0.5)
       .setDepth(6);
     counter.on("pointerdown", () => this.enqueueCounter());
 
+    this.add.image(TRASH_POS.x, TRASH_POS.y, "anime_prop_basurahan").setDepth(4);
     const trash = this.add
-      .rectangle(TRASH_POS.x, TRASH_POS.y, 120, 84, 0x451a1a, 0.96)
-      .setStrokeStyle(3, 0xef4444)
+      .rectangle(TRASH_POS.x, TRASH_POS.y, 120, 84, 0xffffff, 0.001)
       .setDepth(5)
       .setInteractive({ useHandCursor: true });
     this.add
-      .text(TRASH_POS.x, TRASH_POS.y - 16, "Basurahan", {
+      .text(TRASH_POS.x, TRASH_POS.y - 27, "Basurahan", {
         fontFamily: FONT,
-        fontSize: "14px",
+        fontSize: "13px",
         fontStyle: "bold",
-        color: "#fecaca",
+        color: "#fff8eb",
+        stroke: "#231815",
+        strokeThickness: 3,
       })
       .setOrigin(0.5)
       .setDepth(6);
@@ -571,7 +591,8 @@ export class KitchenScene extends Phaser.Scene {
       .text(TRASH_POS.x, TRASH_POS.y + 10, "Dump −₱20", {
         fontFamily: FONT,
         fontSize: "12px",
-        color: "#fca5a5",
+        fontStyle: "bold",
+        color: "#991b1b",
       })
       .setOrigin(0.5)
       .setDepth(6);
@@ -582,40 +603,44 @@ export class KitchenScene extends Phaser.Scene {
     TABLE_SLOTS.forEach((pos, index) => {
       const tableId = index + 1;
       const unlocked = tableId <= this.mods.tableCount;
+      this.add.image(pos.x, pos.y, unlocked ? "anime_table_open" : "anime_table_locked").setDepth(4);
       const card = this.add
-        .rectangle(pos.x, pos.y, TABLE_W, TABLE_H, unlocked ? 0x7c2d12 : 0x292524, unlocked ? 0.96 : 0.7)
-        .setStrokeStyle(3, unlocked ? 0xd97706 : 0x57534e)
+        .rectangle(pos.x, pos.y, TABLE_W, TABLE_H, 0xfff8eb, 0.001)
+        .setStrokeStyle(3.5, unlocked ? 0x231815 : 0x57534e)
         .setDepth(5)
         .setInteractive({ useHandCursor: true });
-      this.drawPlacemat(pos.x, pos.y + 8, unlocked);
-      const stains = this.add.graphics().setDepth(6).setVisible(false);
-      stains.fillStyle(0x78350f, 0.85);
-      stains.fillCircle(pos.x - 30, pos.y + 8, 7);
-      stains.fillCircle(pos.x + 18, pos.y + 16, 5);
-      stains.fillCircle(pos.x + 4, pos.y - 2, 4);
+      const stains = this.add
+        .image(pos.x, pos.y + 6, "anime_dirty_plate")
+        .setDisplaySize(56, 56)
+        .setDepth(6)
+        .setVisible(false);
       const label = this.add
-        .text(pos.x, pos.y - 34, unlocked ? `Table ${tableId}` : "Table locked", {
+        .text(pos.x, pos.y - 31, unlocked ? `Table ${tableId}` : "Table locked", {
           fontFamily: FONT,
-          fontSize: "13px",
+          fontSize: "12px",
           fontStyle: "bold",
-          color: unlocked ? "#fff7ed" : "#a8a29e",
+          color: unlocked ? "#231815" : "#d6d3d1",
+          backgroundColor: unlocked ? "#fef08aee" : "#292524cc",
+          padding: { x: 8, y: 2 },
         })
         .setOrigin(0.5)
         .setDepth(7);
-      this.add.rectangle(pos.x, pos.y + 40, 150, 7, 0x1c1917).setDepth(7);
+      this.add.rectangle(pos.x, pos.y + 40, 152, 9, 0x231815).setStrokeStyle(1.5, 0xfff8eb).setDepth(7);
       const patience = this.add
         .rectangle(pos.x - 75, pos.y + 40, 0, 7, 0x22c55e)
         .setOrigin(0, 0.5)
         .setDepth(8);
-      const bubble = this.add.container(pos.x, pos.y - 132).setDepth(200);
+      const bubble = this.add.container(pos.x, pos.y - 118).setDepth(200);
       const reassure = this.add
-        .text(pos.x, pos.y - 86, "Malapit na po!", {
+        .text(pos.x, pos.y - 72, "💬 Malapit na po!", {
           fontFamily: FONT,
-          fontSize: "12px",
+          fontSize: "11px",
           fontStyle: "bold",
           color: "#082f49",
           backgroundColor: "#7dd3fc",
-          padding: { x: 6, y: 3 },
+          stroke: "#ffffff",
+          strokeThickness: 2,
+          padding: { x: 8, y: 3 },
         })
         .setOrigin(0.5)
         .setDepth(210)
@@ -644,32 +669,8 @@ export class KitchenScene extends Phaser.Scene {
     });
   }
 
-  private drawPlacemat(x: number, y: number, unlocked: boolean): void {
-    const gfx = this.add.graphics().setDepth(6);
-    const size = 12;
-    for (let row = 0; row < 3; row += 1) {
-      for (let col = 0; col < 6; col += 1) {
-        const light = (row + col) % 2 === 0;
-        gfx.fillStyle(!unlocked ? 0x44403c : light ? 0xfff7ed : 0xb45309, unlocked ? 1 : 0.45);
-        gfx.fillRect(x - 36 + col * size, y - 16 + row * size, size - 1, size - 1);
-      }
-    }
-  }
-
   private createQueueBooth(): void {
-    this.add
-      .rectangle(QUEUE_X, 500, 150, 280, 0x292524, 0.35)
-      .setStrokeStyle(2, 0x38bdf8)
-      .setDepth(1);
-    this.add
-      .text(QUEUE_X, 348, "ENTRY QUEUE", {
-        fontFamily: FONT,
-        fontSize: "13px",
-        fontStyle: "bold",
-        color: "#7dd3fc",
-      })
-      .setOrigin(0.5)
-      .setDepth(6);
+    // Queue mat & lane are illustrated directly on anime_bg_carinderia
   }
 
   private onStationTap(stationId: StationId): void {
@@ -989,6 +990,7 @@ export class KitchenScene extends Phaser.Scene {
       const extra = pay.officeBonus > 0 ? " · fast lunch" : "";
       this.float(x, y - 34, `Tip +₱${pay.tipPesos}${extra}`, "#fb7185");
     }
+    this.alingNena?.triggerHappy(1.1);
     this.burst(x, y, 0xfbbf24, 10);
     this.hooks?.audio.play("cash");
     if (table) {
@@ -1004,6 +1006,7 @@ export class KitchenScene extends Phaser.Scene {
     customer.phase = "walked_out";
     customer.hearts = 0;
     this.orderSystem.recordWalkoutStrike();
+    this.alingNena?.triggerFlustered(1.5);
     this.hooks?.audio.play("walkout");
     const table = this.tableViews.find((entry) => entry.occupant?.id === customer.id);
     const actor = this.actors.get(customer.id);
@@ -1205,19 +1208,19 @@ export class KitchenScene extends Phaser.Scene {
         if (station.riceState === "cooking") {
           const pct = Math.min(1, station.riceElapsed / Math.max(0.1, station.riceTarget));
           view.status.setText("Steaming garlic rice…");
-          view.bars[0]?.fill.setDisplaySize(148 * pct, 8);
+          view.bars[0]?.fill.setDisplaySize(124 * pct, 7);
           view.bars[0]?.caption.setText(`${Math.ceil(station.riceTarget - station.riceElapsed)}s`);
-          view.card.setFillStyle(0x4a2c1a, 0.96);
+          view.card.setFillStyle(0xf59e0b, 0.14);
         } else if (station.riceScoops > 0) {
           view.status.setText(`Rice ready · ${station.riceScoops} scoops`);
-          view.bars[0]?.fill.setDisplaySize(148, 8);
+          view.bars[0]?.fill.setDisplaySize(124, 7);
           view.bars[0]?.caption.setText("stays warm");
-          view.card.setFillStyle(0x3f6212, 0.96);
+          view.card.setFillStyle(0x22c55e, 0.16);
         } else {
-          view.status.setText("Idle — tap to cook rice");
-          view.bars[0]?.fill.setDisplaySize(0, 8);
+          view.status.setText("Idle — tap to cook");
+          view.bars[0]?.fill.setDisplaySize(0, 7);
           view.bars[0]?.caption.setText("");
-          view.card.setFillStyle(0x3a271c, 0.96);
+          view.card.setFillStyle(0xfff8eb, 0.001);
         }
       }
 
@@ -1227,20 +1230,20 @@ export class KitchenScene extends Phaser.Scene {
         const caption = slot.activeDishId ? dishShort(slot.activeDishId) : "";
         if (slot.state === "cooking") {
           const pct = Math.min(1, slot.elapsedSec / Math.max(0.1, slot.targetCookSec));
-          bar.fill.setDisplaySize(148 * pct, 8);
-          bar.caption.setText(slot.needsBaste ? "BASTE" : caption);
-          view.card.setFillStyle(0x4a2c1a, 0.96);
+          bar.fill.setDisplaySize(124 * pct, 7);
+          bar.caption.setText(slot.needsBaste ? "BASTE!" : caption);
+          view.card.setFillStyle(0xf97316, 0.14);
         } else if (slot.state === "ready" || slot.state === "overcooked") {
-          bar.fill.setDisplaySize(148, 8);
+          bar.fill.setDisplaySize(124, 7);
           const left = slot.burnAtSec === null ? "" : `${Math.max(0, Math.ceil(slot.burnAtSec - slot.elapsedSec))}s`;
           bar.caption.setText(slot.state === "overcooked" ? `${caption} soft` : `${caption} ${left}`.trim());
-          view.card.setFillStyle(slot.state === "overcooked" ? 0x9a3412 : 0x3f6212, 0.96);
+          view.card.setFillStyle(slot.state === "overcooked" ? 0xea580c : 0x22c55e, 0.18);
         } else if (slot.state === "burnt") {
-          bar.fill.setDisplaySize(148, 8);
-          bar.caption.setText("BURNT");
-          view.card.setFillStyle(0x450a0a, 0.96);
+          bar.fill.setDisplaySize(124, 7);
+          bar.caption.setText("BURNT!");
+          view.card.setFillStyle(0xdc2626, 0.28);
         } else {
-          bar.fill.setDisplaySize(0, 8);
+          bar.fill.setDisplaySize(0, 7);
           bar.caption.setText("");
         }
       });
@@ -1252,13 +1255,13 @@ export class KitchenScene extends Phaser.Scene {
             ? "Locked until Day 4"
             : summary
         );
-        if (station.slots.every((slot) => slot.state === "idle")) view.card.setFillStyle(0x3a271c, 0.96);
+        if (station.slots.every((slot) => slot.state === "idle")) view.card.setFillStyle(0xfff8eb, 0.001);
       }
 
       const hot =
         STATIONS[id].dishIds.some((dishId) => needed.has(dishId)) &&
         (station.slots.some((slot) => slot.state === "idle" || slot.state === "ready") || station.riceScoops > 0);
-      view.card.setStrokeStyle(hot || urgent ? 4 : 3, urgent ? 0xfecaca : hot ? 0xfde68a : STATIONS[id].color);
+      view.card.setStrokeStyle(hot || urgent ? 4.5 : 3, urgent ? 0xef4444 : hot ? 0xfacc15 : 0x231815);
     }
   }
 
@@ -1287,20 +1290,21 @@ export class KitchenScene extends Phaser.Scene {
         continue;
       }
       if (table.needsCleaning) {
-        table.card.setFillStyle(0x44403c, 0.95);
-        table.label.setText(`Table ${table.tableId} · Dirty`);
+        table.card.setFillStyle(0x231815, 0.25);
+        table.card.setStrokeStyle(3.5, 0xef4444);
+        table.label.setText(`Table ${table.tableId} · Bus dishes`);
         table.patience.setDisplaySize(0, 7);
         table.stains.setVisible(true);
       } else if (!customer) {
-        table.card.setFillStyle(0x7c2d12, 0.96);
-        table.label.setText(selecting ? `Table ${table.tableId} · Seat here` : `Table ${table.tableId} · Open`);
+        table.card.setFillStyle(selecting ? 0x22c55e : 0xfff8eb, selecting ? 0.18 : 0.001);
+        table.label.setText(selecting ? `Table ${table.tableId} · Seat here!` : `Table ${table.tableId} · Open`);
         table.patience.setDisplaySize(0, 7);
         table.stains.setVisible(false);
-        table.card.setStrokeStyle(selecting ? 4 : 3, selecting ? 0x86efac : 0xd97706);
+        table.card.setStrokeStyle(selecting ? 4.5 : 3, selecting ? 0x22c55e : 0x231815);
       } else {
         table.stains.setVisible(false);
-        table.card.setFillStyle(0x9a3412, 0.96);
-        table.card.setStrokeStyle(3, 0xf59e0b);
+        table.card.setFillStyle(0xfacc15, 0.08);
+        table.card.setStrokeStyle(3.5, 0xf59e0b);
         table.label.setText(`T${table.tableId} ${GUEST_SHORT[customer.archetypeId]}  ${"♥".repeat(customer.hearts)}`);
         const pct = customer.maxPatienceSec <= 0 ? 0 : customer.patienceSec / customer.maxPatienceSec;
         table.patience.setDisplaySize(150 * Math.max(0, Math.min(1, pct)), 7);
@@ -1329,13 +1333,13 @@ export class KitchenScene extends Phaser.Scene {
 
     if (customer.phase === "browsing" || customer.phase === "eating") {
       const note = this.add
-        .text(0, 0, customer.phase === "browsing" ? "Browsing…" : "Sarap!", {
+        .text(0, 0, customer.phase === "browsing" ? "Browsing…" : "★ Sarap! ★", {
           fontFamily: FONT,
           fontSize: "13px",
           fontStyle: "bold",
-          color: "#431407",
-          backgroundColor: "#fff7ed",
-          padding: { x: 8, y: 4 },
+          color: "#231815",
+          backgroundColor: customer.phase === "eating" ? "#fef08a" : "#fff8eb",
+          padding: { x: 10, y: 5 },
         })
         .setOrigin(0.5);
       table.bubble.add(note);
@@ -1343,26 +1347,29 @@ export class KitchenScene extends Phaser.Scene {
     }
     if (!customer.order) return;
     const items = customer.order.items;
-    const width = Math.max(108, items.length * 84);
+    const width = Math.max(114, items.length * 86);
     const bg = new Phaser.GameObjects.Graphics(this);
-    bg.fillStyle(0xfff7ed, 0.97);
-    bg.fillRoundedRect(-width / 2, -48, width, 64, 12);
-    bg.fillStyle(0xfff7ed, 0.97);
-    bg.fillTriangle(-8, 16, 8, 16, 0, 26);
-    bg.lineStyle(2, 0xd97706, 1);
-    bg.strokeRoundedRect(-width / 2, -48, width, 64, 12);
+    // Cel drop shadow
+    bg.fillStyle(0x231815, 0.28);
+    bg.fillRoundedRect(-width / 2 + 3, -49, width, 70, 14);
+    // Cream anime speech bubble
+    bg.fillStyle(0xfffaf0, 0.99);
+    bg.fillRoundedRect(-width / 2, -52, width, 70, 14);
+    bg.fillTriangle(-9, 17, 9, 17, 0, 29);
+    bg.lineStyle(3, 0x231815, 1);
+    bg.strokeRoundedRect(-width / 2, -52, width, 70, 14);
     table.bubble.add(bg);
     items.forEach((item, index) => {
-      const x = -width / 2 + 42 + index * 84;
-      const icon = makeDishGraphic(this, item.dishId, 28, "perfect");
-      icon.setPosition(x, -24);
-      icon.setAlpha(item.delivered ? 0.35 : 1);
+      const x = -width / 2 + 43 + index * 86;
+      const icon = makeDishGraphic(this, item.dishId, 34, "perfect");
+      icon.setPosition(x, -26);
+      icon.setAlpha(item.delivered ? 0.3 : 1);
       const label = this.add
-        .text(x, 4, dishShort(item.dishId), {
+        .text(x, 6, dishShort(item.dishId), {
           fontFamily: FONT,
           fontSize: "10px",
           fontStyle: "bold",
-          color: item.delivered ? "#a8a29e" : "#431407",
+          color: item.delivered ? "#a8a29e" : "#231815",
         })
         .setOrigin(0.5);
       table.bubble.add(icon);
@@ -1600,8 +1607,8 @@ export class KitchenScene extends Phaser.Scene {
     options.forEach((option, index) => {
       const y = pos.y - 36 + index * 34;
       const bg = this.add
-        .rectangle(x, y, 176, 30, 0x3b2618, 0.98)
-        .setStrokeStyle(2, 0xf59e0b)
+        .rectangle(x, y, 182, 32, 0xfff8eb, 0.98)
+        .setStrokeStyle(3, 0x231815)
         .setDepth(300)
         .setInteractive({ useHandCursor: true });
       const text = this.add
@@ -1609,7 +1616,7 @@ export class KitchenScene extends Phaser.Scene {
           fontFamily: FONT,
           fontSize: "13px",
           fontStyle: "bold",
-          color: "#fff7ed",
+          color: "#231815",
         })
         .setOrigin(0.5)
         .setDepth(301);

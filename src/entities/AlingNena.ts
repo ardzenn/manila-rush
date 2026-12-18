@@ -1,7 +1,11 @@
 import Phaser from "phaser";
 import { makeDishGraphic } from "../graphics/art";
-import type { DishId, TrayItem } from "../types/game";
-import type { AuxiliaryFixtureId, StationId } from "../types/game";
+import {
+  nenaTextureKey,
+  registerAnimeCharacterTextures,
+  type NenaPose,
+} from "../graphics/animeCharacters";
+import type { AuxiliaryFixtureId, DishId, StationId, TrayItem } from "../types/game";
 
 export type QueuedTargetKind = "station" | "table" | "queue" | "fixture";
 
@@ -18,13 +22,13 @@ export const MAX_TRAY_SLOTS = 2;
 const BASE_SPEED = 360;
 
 /**
- * Aling Nena: two-hand tray, three-action tap queue, and a walk bob.
- * Halo-Halo keeps melting while it sits on her tray.
+ * Cel-shaded anime Aling Nena: two-hand tray, three-action tap queue,
+ * animated walk frames, expressive poses, and melting Halo-Halo tracking.
  */
 export class AlingNena {
   readonly container: Phaser.GameObjects.Container;
   private readonly scene: Phaser.Scene;
-  private readonly body: Phaser.GameObjects.Container;
+  private readonly sprite: Phaser.GameObjects.Image;
   private readonly leftPlate: Phaser.GameObjects.Arc;
   private readonly rightPlate: Phaser.GameObjects.Arc;
   private readonly queueBadge: Phaser.GameObjects.Text;
@@ -36,62 +40,49 @@ export class AlingNena {
   private activeAction: QueuedAction | null = null;
   private bob = 0;
   private meltedFlag = false;
+  private currentPose: NenaPose = "idle";
+  private happyTimer = 0;
+  private flusteredTimer = 0;
 
   constructor(scene: Phaser.Scene, startX: number, startY: number) {
     this.scene = scene;
-    const shadow = scene.add.ellipse(0, 26, 46, 16, 0x000000, 0.28);
-    const bun = scene.add.circle(0, -24, 8, 0x292524);
-    const flower = scene.add.circle(6, -28, 3, 0xfb7185);
-    const head = scene.add.circle(0, -12, 11, 0xfde7c7).setStrokeStyle(2, 0x78350f);
-    const eyeL = scene.add.circle(-4, -13, 1.4, 0x1c1917);
-    const eyeR = scene.add.circle(4, -13, 1.4, 0x1c1917);
-    const smile = scene.add.graphics();
-    smile.lineStyle(2, 0x9f1239, 1);
-    smile.beginPath();
-    smile.arc(0, -8, 4, 0.2 * Math.PI, 0.8 * Math.PI, false);
-    smile.strokePath();
-    const dress = scene.add.ellipse(0, 10, 28, 26, 0xf97316).setStrokeStyle(2, 0x9a3412);
-    const apron = scene.add.rectangle(0, 12, 16, 16, 0xfff7ed).setStrokeStyle(2, 0xf43f5e);
-    const footL = scene.add.ellipse(-8, 24, 8, 4, 0xfacc15);
-    const footR = scene.add.ellipse(8, 24, 8, 4, 0xfacc15);
+    if (!scene.textures.exists(nenaTextureKey("idle"))) {
+      registerAnimeCharacterTextures(scene);
+    }
 
-    this.body = scene.add.container(0, 0, [
-      footL,
-      footR,
-      dress,
-      apron,
-      head,
-      bun,
-      flower,
-      eyeL,
-      eyeR,
-      smile,
-    ]);
+    this.sprite = scene.add.image(0, -8, nenaTextureKey("idle")).setDisplaySize(86, 100);
 
-    this.leftPlate = scene.add.circle(-26, 6, 10, 0x3b2618, 0.45).setStrokeStyle(2, 0xf59e0b);
-    this.rightPlate = scene.add.circle(26, 6, 10, 0x3b2618, 0.45).setStrokeStyle(2, 0xf59e0b);
+    this.leftPlate = scene.add
+      .circle(-32, 10, 16, 0xfff8eb, 0.92)
+      .setStrokeStyle(2.5, 0x231815, 0.9);
+    this.rightPlate = scene.add
+      .circle(32, 10, 16, 0xfff8eb, 0.92)
+      .setStrokeStyle(2.5, 0x231815, 0.9);
+
     const nameTag = scene.add
-      .text(0, -42, "Aling Nena", {
-        fontFamily: "\"Noto Sans\", \"Segoe UI\", sans-serif",
+      .text(0, -56, "Aling Nena", {
+        fontFamily: '"Fredoka", "Trebuchet MS", "Segoe UI", sans-serif',
         fontSize: "12px",
         fontStyle: "bold",
-        color: "#fff7ed",
-        backgroundColor: "#3b2618cc",
-        padding: { x: 6, y: 2 },
+        color: "#fff8eb",
+        backgroundColor: "#231815dd",
+        padding: { x: 7, y: 2 },
       })
       .setOrigin(0.5);
+
     this.queueBadge = scene.add
-      .text(0, 36, "", {
-        fontFamily: "\"Noto Sans\", \"Segoe UI\", sans-serif",
+      .text(0, 42, "", {
+        fontFamily: '"Fredoka", "Trebuchet MS", "Segoe UI", sans-serif',
         fontSize: "11px",
-        color: "#fde68a",
+        color: "#231815",
+        backgroundColor: "#fde047",
         fontStyle: "bold",
+        padding: { x: 5, y: 1 },
       })
       .setOrigin(0.5);
 
     this.container = scene.add.container(startX, startY, [
-      shadow,
-      this.body,
+      this.sprite,
       this.leftPlate,
       this.rightPlate,
       nameTag,
@@ -111,6 +102,14 @@ export class AlingNena {
 
   setSpeedMultiplier(multiplier: number): void {
     this.walkSpeed = BASE_SPEED * multiplier;
+  }
+
+  triggerHappy(durationSec = 1.2): void {
+    this.happyTimer = Math.max(this.happyTimer, durationSec);
+  }
+
+  triggerFlustered(durationSec = 1.2): void {
+    this.flusteredTimer = Math.max(this.flusteredTimer, durationSec);
   }
 
   queueLength(): number {
@@ -214,12 +213,27 @@ export class AlingNena {
     }
     if (melted) {
       this.meltedFlag = true;
+      this.triggerFlustered(1.4);
       this.refreshTrayVisuals();
     }
 
+    if (this.happyTimer > 0) this.happyTimer = Math.max(0, this.happyTimer - deltaSec);
+    if (this.flusteredTimer > 0) this.flusteredTimer = Math.max(0, this.flusteredTimer - deltaSec);
+
+    const carrying = this.tray[0] !== null || this.tray[1] !== null;
+
     if (!this.activeAction) {
-      this.bob += deltaSec * 2;
-      this.body.y = Math.sin(this.bob) * 0.6;
+      this.bob += deltaSec * 2.4;
+      this.sprite.y = -8 + Math.sin(this.bob) * 1.2;
+      const idlePose: NenaPose =
+        this.flusteredTimer > 0
+          ? "flustered"
+          : this.happyTimer > 0
+            ? "happy"
+            : carrying
+              ? "serve"
+              : "idle";
+      this.setPose(idlePose);
       return;
     }
 
@@ -228,8 +242,15 @@ export class AlingNena {
     const dist = Math.hypot(dx, dy);
     const step = this.walkSpeed * deltaSec;
     this.bob += deltaSec * 14;
-    this.body.y = Math.sin(this.bob) * 2.4;
-    if (Math.abs(dx) > 3) this.body.scaleX = dx < 0 ? -1 : 1;
+    this.sprite.y = -8 + Math.sin(this.bob) * 2.8;
+    if (Math.abs(dx) > 3) this.sprite.setFlipX(dx < 0);
+
+    const walkPose: NenaPose = carrying
+      ? "serve"
+      : Math.sin(this.bob) >= 0
+        ? "walk_a"
+        : "walk_b";
+    this.setPose(walkPose);
 
     if (dist <= step + 4) {
       this.container.setPosition(this.activeAction.x, this.activeAction.y);
@@ -245,15 +266,24 @@ export class AlingNena {
     this.container.setDepth(30 + this.container.y * 0.02);
   }
 
+  private setPose(pose: NenaPose): void {
+    if (pose === this.currentPose) return;
+    this.currentPose = pose;
+    const key = nenaTextureKey(pose);
+    if (this.scene.textures.exists(key)) {
+      this.sprite.setTexture(key);
+    }
+  }
+
   private refreshTrayVisuals(): void {
     for (const icon of this.trayIcons) icon.destroy();
     this.trayIcons.length = 0;
     this.tray.forEach((item, index) => {
       const plate = index === 0 ? this.leftPlate : this.rightPlate;
-      plate.setFillStyle(item ? 0xfff7ed : 0x3b2618, item ? 1 : 0.4);
+      plate.setVisible(Boolean(item));
       if (!item) return;
-      const icon = makeDishGraphic(this.scene, item.dishId, 18, item.quality);
-      icon.setPosition(index === 0 ? -26 : 26, 6);
+      const icon = makeDishGraphic(this.scene, item.dishId, 24, item.quality);
+      icon.setPosition(index === 0 ? -32 : 32, 10);
       this.container.add(icon);
       this.trayIcons.push(icon);
     });
@@ -262,5 +292,6 @@ export class AlingNena {
   private refreshQueueBadge(): void {
     const count = this.queueLength();
     this.queueBadge.setText(count > 0 ? `${count}/${MAX_ACTION_QUEUE}` : "");
+    this.queueBadge.setVisible(count > 0);
   }
 }

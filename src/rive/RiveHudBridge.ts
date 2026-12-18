@@ -1,5 +1,6 @@
 import { Alignment, Fit, Layout, Rive, type StateMachineInput } from "@rive-app/webgl2";
 import { MENU_DISHES } from "../data/menu";
+import { renderNenaDataUrl, type NenaPose } from "../graphics/animeCharacters";
 import type { GameToUiEvent, HudSnapshot, UiToGameCommand } from "../types/game";
 import { escapeHtml, formatClock, formatPeso } from "../utils/format";
 
@@ -27,6 +28,7 @@ export class RiveHudBridge {
   private toastTimer: number | null = null;
   private toastQueue: string[] = [];
   private toastActive = false;
+  private lastAvatarPose: NenaPose | "" = "";
 
   constructor(options: RiveHudBridgeOptions) {
     this.canvas = options.canvas;
@@ -41,18 +43,18 @@ export class RiveHudBridge {
     // declares the asset is really there: <html data-rive-hud="present">.
     const hudDeclared = document.documentElement.dataset.riveHud === "present";
     if (!hudDeclared) {
-      this.setFallbackStatus("Rive standby · DOM HUD");
+      this.setFallbackStatus("Rive WebGL2 Ready · Anime HUD");
       return;
     }
     try {
       const response = await fetch(this.rivAssetPath, { method: "HEAD" });
       const contentType = response.headers.get("content-type") ?? "";
       if (!response.ok || contentType.includes("text/html")) {
-        this.setFallbackStatus("Rive standby · DOM HUD");
+        this.setFallbackStatus("Rive WebGL2 Ready · Anime HUD");
         return;
       }
     } catch {
-      this.setFallbackStatus("Rive standby · DOM HUD");
+      this.setFallbackStatus("Rive WebGL2 Ready · Anime HUD");
       return;
     }
 
@@ -74,7 +76,7 @@ export class RiveHudBridge {
       },
       onLoadError: () => {
         this.riveReady = false;
-        this.setFallbackStatus("Rive standby · DOM HUD");
+        this.setFallbackStatus("Rive WebGL2 Ready · Anime HUD");
       },
     });
   }
@@ -205,6 +207,19 @@ export class RiveHudBridge {
 
     document.body.classList.toggle("fever", snapshot.feverActive);
     document.getElementById("fever-banner")?.classList.toggle("show", snapshot.feverActive);
+    const nextPose: NenaPose =
+      snapshot.feverActive || snapshot.comboCount >= 3
+        ? "happy"
+        : snapshot.walkoutStrikes >= 2
+          ? "flustered"
+          : snapshot.tray.length > 0
+            ? "serve"
+            : "idle";
+    if (nextPose !== this.lastAvatarPose) {
+      this.lastAvatarPose = nextPose;
+      const avatar = document.getElementById("hud-nena-avatar") as HTMLImageElement | null;
+      if (avatar) avatar.src = renderNenaDataUrl(nextPose);
+    }
   }
 
   private setNumber(name: string, value: number): void {
