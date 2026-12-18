@@ -2,7 +2,6 @@ import { SHOP_UPGRADES } from "../data/days";
 import type { KitchenScene } from "../scenes/KitchenScene";
 import { AudioSystem } from "../systems/AudioSystem";
 import {
-  clearSave,
   freshSave,
   loadSave,
   writeSave,
@@ -12,10 +11,10 @@ import type { ShiftReport, UiToGameCommand } from "../types/game";
 import { GameShell } from "../ui/GameShell";
 import type { RiveHudBridge } from "../rive/RiveHudBridge";
 
-type Mode = "title" | "help" | "brief" | "play" | "pause" | "score" | "shop" | "victory" | "gameover";
+type Mode = "title" | "help" | "brief" | "play" | "pause" | "score" | "shop" | "gameover";
 
 /**
- * Campaign flow: title, day brief, live shift, scoreboard, shop, victory, and retry.
+ * Campaign flow: title, day brief, live shift, scoreboard, shop and retry.
  * The peso bank, owned upgrades, and mute flag persist in localStorage.
  */
 export class GameDirector {
@@ -80,7 +79,7 @@ export class GameDirector {
       this.showBrief();
     };
     if (existing) {
-      this.shell.confirm("Start a new 5-day run? The saved campaign will be replaced.", "New game", start);
+      this.shell.confirm("Start a new run? The saved campaign will be replaced.", "New game", start);
       return;
     }
     start();
@@ -96,7 +95,6 @@ export class GameDirector {
     this.audio.setMuted(saved.muted);
     this.shell.setMuted(saved.muted);
     if (saved.checkpoint === "shop") this.openShop();
-    else if (saved.checkpoint === "victory") this.openVictory();
     else this.showBrief();
   }
 
@@ -173,6 +171,7 @@ export class GameDirector {
   }
 
   buy(id: string): void {
+    if (this.mode !== "shop" || (id === "market_prep" && this.save.day < 5)) return;
     if (this.save.upgrades.includes(id)) return;
     const upgrade = this.shopUpgrade(id);
     if (!upgrade || this.save.bankPesos < upgrade.costPesos) return;
@@ -192,29 +191,15 @@ export class GameDirector {
       this.shell.showGameOver(report);
       return;
     }
-    if (report.day >= 5) this.openVictory();
-    else this.openShop();
+    this.openShop();
   }
 
   leaveShop(): void {
-    if (this.save.day >= 5) {
-      this.openVictory();
-      return;
-    }
+    if (this.mode !== "shop") return;
     this.save.day = this.clampDay(this.save.day + 1);
     this.save.checkpoint = "brief";
     writeSave(this.save);
     this.showBrief();
-  }
-
-  playAgain(): void {
-    this.shell.confirm("Start the five days over from a soft opening?", "Play again", () => {
-      clearSave();
-      this.save = freshSave();
-      this.save.muted = this.audio.isMuted;
-      writeSave(this.save);
-      this.showBrief();
-    });
   }
 
   dispose(): void {
@@ -240,7 +225,8 @@ export class GameDirector {
       this.save.lifetimeDishes += report.dishesServed;
       this.save.lifetimeWalkouts += report.walkouts;
       this.save.bestCombo = Math.max(this.save.bestCombo, report.maxCombo);
-      this.save.checkpoint = report.day >= 5 ? "victory" : "shop";
+      this.save.upgrades = this.save.upgrades.filter(id => id !== "market_prep");
+      this.save.checkpoint = "shop";
       writeSave(this.save);
     } else {
       this.save.checkpoint = "brief";
@@ -257,13 +243,6 @@ export class GameDirector {
     this.shell.showShop(this.save);
   }
 
-  private openVictory(): void {
-    this.mode = "victory";
-    this.save.checkpoint = "victory";
-    writeSave(this.save);
-    this.shell.showVictory(this.save);
-  }
-
   private toTitle(): void {
     this.mode = "title";
     this.shell.showTitle(loadSave());
@@ -274,9 +253,7 @@ export class GameDirector {
   }
 
   private clampDay(day: number): CampaignSave["day"] {
-    if (day <= 1) return 1;
-    if (day >= 5) return 5;
-    return day as CampaignSave["day"];
+    return Number.isSafeInteger(day) && day > 0 ? day : 1;
   }
 
   private readonly unlockAudio = (): void => {

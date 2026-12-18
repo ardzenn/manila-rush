@@ -1,3 +1,4 @@
+import { routeStop } from "../data/days";
 import type { CustomerArchetypeId, RushWaveKind } from "../types/game";
 
 export interface SpawnWeight {
@@ -91,6 +92,18 @@ export function spawnProfile(day: number, elapsed: number, duration: number): Sp
       ],
       cap
     );
+  }
+
+  const stop = routeStop(day);
+  if (stop) {
+    const start = [0.08, 0.34, 0.60][stop.rush] * duration;
+    const peak = elapsed >= start && elapsed < start + 42;
+    const guests: CustomerArchetypeId[] = [
+      "estudyante", "office_worker", "tita_lola", "jeepney_driver", "balikbayan",
+    ];
+    const interval = (peak ? 4.7 : 6.6) - Math.min(0.8, (stop.circuit - 1) * 0.1);
+    return profile(interval, peak ? "fiesta" : "calm",
+      guests.map(id => ({ id, weight: id === stop.crowd ? (peak ? 7 : 4) : 1 })), cap);
   }
 
   const fiesta = (elapsed > 12 && elapsed < 50) || (elapsed > 72 && elapsed < 118);

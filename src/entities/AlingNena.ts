@@ -20,6 +20,8 @@ export interface QueuedAction {
 export const MAX_ACTION_QUEUE = 3;
 export const MAX_TRAY_SLOTS = 2;
 const BASE_SPEED = 360;
+const WALK: NenaPose[] = ["walk_a", "walk_mid_a", "walk_b", "walk_mid_b"];
+const CARRY: NenaPose[] = ["serve_a", "serve", "serve_b", "serve"];
 
 /**
  * Cel-shaded anime Aling Nena: two-hand tray, three-action tap queue,
@@ -41,7 +43,10 @@ export class AlingNena {
   private readonly tray: [TrayItem | null, TrayItem | null] = [null, null];
   private readonly actionQueue: QueuedAction[] = [];
   private activeAction: QueuedAction | null = null;
+  private readonly shadow: Phaser.GameObjects.Ellipse;
   private stride = 0;
+  private gesture: NenaPose = "idle";
+  private gestureTime = 0;
   private breath = 0;
   private lean = 0;
   private lift = 0;
@@ -56,28 +61,19 @@ export class AlingNena {
       registerAnimeCharacterTextures(scene);
     }
 
-    // Pivot at the painted contact shadow, keeping the feet planted through turns.
+    // Separate the planted contact shadow from the moving illustration.
+    this.shadow = scene.add.ellipse(0, 34, 46, 12, 0x321922, 0.32);
     this.sprite = scene.add.image(0, 34, nenaTextureKey("idle"))
       .setOrigin(0.5, 0.92)
       .setDisplaySize(86, 100);
 
     this.leftPlate = scene.add
-      .circle(-32, 10, 16, 0xfff8eb, 0.92)
+      .circle(-25, -8, 15, 0xfff8eb, 0.92)
       .setStrokeStyle(2.5, 0x231815, 0.9);
     this.rightPlate = scene.add
-      .circle(32, 10, 16, 0xfff8eb, 0.92)
+      .circle(25, -8, 15, 0xfff8eb, 0.92)
       .setStrokeStyle(2.5, 0x231815, 0.9);
 
-    const nameTag = scene.add
-      .text(0, -56, "Aling Nena", {
-        fontFamily: '"Fredoka", "Trebuchet MS", "Segoe UI", sans-serif',
-        fontSize: "12px",
-        fontStyle: "bold",
-        color: "#fff8eb",
-        backgroundColor: "#231815dd",
-        padding: { x: 7, y: 2 },
-      })
-      .setOrigin(0.5);
 
     this.queueBadge = scene.add
       .text(0, 42, "", {
@@ -91,10 +87,10 @@ export class AlingNena {
       .setOrigin(0.5);
 
     this.container = scene.add.container(startX, startY, [
+      this.shadow,
       this.sprite,
       this.leftPlate,
       this.rightPlate,
-      nameTag,
       this.queueBadge,
     ]);
     this.container.setDepth(40);
@@ -231,6 +227,14 @@ export class AlingNena {
 
     const carrying = this.tray[0] !== null || this.tray[1] !== null;
 
+    this.gestureTime = Math.max(0, this.gestureTime - deltaSec);
+    if (!this.activeAction && this.gestureTime > 0) {
+      const reach = Math.sin(Math.PI * this.gestureTime / 0.38);
+      this.setPose(this.gesture);
+      this.animateBody(deltaSec, (this.sprite.flipX ? -1 : 1) * reach * 4, -reach * 3);
+      return;
+    }
+
     if (!this.activeAction) {
       this.breath += deltaSec * 2.4;
       this.animateBody(deltaSec, 0, Math.sin(this.breath) * 0.85);
@@ -258,18 +262,18 @@ export class AlingNena {
     this.animateBody(deltaSec, lean, Math.abs(swing) * (carrying ? 1.5 : 2.5));
     if (Math.abs(dx) > 3) this.sprite.setFlipX(dx < 0);
 
-    const walkPose: NenaPose = carrying
-      ? "serve"
-      : swing >= 0
-        ? "walk_a"
-        : "walk_b";
-    this.setPose(walkPose);
+    // Anticipate the interaction on the last step without delaying queued actions.
+    const cycle = carrying ? CARRY : WALK;
+    const frame = Math.floor(this.stride * 2 / Math.PI) % cycle.length;
+    this.gesture = this.activeAction.kind === "table" && carrying ? "serve" : "work";
+    this.setPose(dist < 34 ? this.gesture : cycle[frame]);
 
     if (dist <= step + 4) {
       this.container.setPosition(this.activeAction.x, this.activeAction.y);
       const finished = this.activeAction;
       this.activeAction = this.actionQueue.shift() ?? null;
       this.refreshQueueBadge();
+      this.gestureTime = 0.38;
       finished.onArrive();
       return;
     }
@@ -283,13 +287,15 @@ export class AlingNena {
     const ease = 1 - Math.exp(-18 * deltaSec);
     this.lean += (lean - this.lean) * ease;
     this.lift += (lift - this.lift) * ease;
-    this.sprite.setAngle(this.lean).setDisplaySize(86, 100 + this.lift);
+    const rise = Math.max(0, this.lift);
+    this.shadow.setScale(1 - rise * 0.05);
+    this.sprite.setY(34 - rise).setAngle(this.lean).setDisplaySize(86, 100 + Math.min(0, this.lift));
 
     // Counterbalance the trays with level plates, even when she changes direction.
-    const offsetX = 24 * Math.sin(this.sprite.rotation);
-    const trayY = 10 - this.lift * 0.28;
-    this.leftPlate.setPosition(-32 + offsetX, trayY);
-    this.rightPlate.setPosition(32 + offsetX, trayY);
+    const offsetX = 42 * Math.sin(this.sprite.rotation);
+    const trayY = -8 - this.lift;
+    this.leftPlate.setPosition(-25 + offsetX, trayY);
+    this.rightPlate.setPosition(25 + offsetX, trayY);
     for (const { icon, plate } of this.trayIcons) {
       icon.setPosition(plate.x, plate.y);
     }

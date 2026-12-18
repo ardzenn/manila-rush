@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Manila Rush — Anime Carinderia Edition</title>
+    <title>Manila Rush — Street Food Manila</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect fill='%23ea580c' width='16' height='16' rx='3'/%3E%3Ccircle cx='8' cy='9' r='4' fill='%23fff7ed'/%3E%3C/svg%3E"
@@ -97,12 +97,13 @@
         left: 10px;
         right: 10px;
         z-index: 2;
-        pointer-events: auto;
+        pointer-events: none;
         flex-direction: column;
         gap: 4px;
         padding: 6px 12px;
-        border-radius: 20px;
-        background: linear-gradient(180deg, rgba(255, 248, 235, 0.96) 0%, rgba(254, 240, 213, 0.96) 100%);
+        border-radius: 15px;
+        background: radial-gradient(#fff1 1px, transparent 1.2px) 0 0 / 6px 6px, #352037;
+        color: #fff7dd;
         border: 3px solid var(--ink);
         box-shadow: var(--cel-shadow);
       }
@@ -113,7 +114,6 @@
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        flex-wrap: wrap;
       }
       .hud-brand-group {
         display: flex;
@@ -130,15 +130,14 @@
         box-shadow: 0 2px 0 var(--ink);
       }
       .brand {
-        font-family: var(--title);
-        font-weight: 900;
-        letter-spacing: 0.06em;
-        color: var(--crimson);
-        font-size: 16px;
-        text-shadow: 1px 1px 0 #fde047;
+        font: 400 20px/1 "Lilita One", sans-serif;
+        transform: skew(-9deg);
+        color: #fff8c9;
+        text-shadow: 1px 2px #a32a42;
       }
-      #hud-day { font-weight: 800; color: var(--ink); font-size: 13px; }
-      #hud-theme { color: #b45309; font-weight: 700; font-size: 13px; }
+      .brand span { color: #ff6752; }
+      #hud-day { font-weight: 800; font-size: 13px; }
+      #hud-theme { color: #ffcc54; font-weight: 800; font-size: 13px; }
 
       .hud-clock-box {
         display: flex;
@@ -154,15 +153,15 @@
         text-align: center;
         padding: 4px 10px;
         border-radius: 12px;
-        background: var(--ink);
-        color: #fef08a;
+        background: #ffcd42;
+        color: var(--ink);
         border: 2px solid var(--ink);
         font-variant-numeric: tabular-nums;
       }
       #hud-clock.danger { background: var(--crimson); color: #fff8eb; animation: pulseDanger 0.55s infinite alternate; }
       @keyframes pulseDanger { from { transform: scale(1); } to { transform: scale(1.06); } }
 
-      .quota-wrap { position: relative; width: min(260px, 38vw); height: 24px; }
+      .quota-wrap { position: relative; width: clamp(112px, 18vw, 280px); height: 24px; margin-right: 14px; }
       .quota-track {
         position: absolute;
         left: 0; right: 0; top: 8px;
@@ -203,19 +202,19 @@
       #hud-pesos { font-family: var(--title); font-weight: 900; font-size: 17px; color: #15803d; }
       #hud-bank { font-size: 11px; font-weight: 800; color: var(--ink-soft); }
 
-      .hud-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-      .hud-actions button { min-height: 34px; padding: 0 11px; font-size: 12px; border-radius: 11px; border-width: 2.5px; }
+      .hud-actions { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+      #btn-hud-pause { background: #ff564d; color: white; text-shadow: 0 1px 1px #6e172a; }
+      .hud-actions button { pointer-events: auto; min-height: 34px; padding: 0 11px; font-size: 12px; border-radius: 11px; border-width: 2.5px; }
 
       #hud-hearts { display: flex; gap: 5px; align-items: center; }
       .heart {
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        border: 2.5px solid var(--ink);
-        background: #d6d3d1;
         display: inline-block;
+        width: 20px;
+        height: 20px;
+        background: #776580;
+        clip-path: path("M10 19 L2 11 C-4 3 5 -2 10 4 C15 -2 24 3 18 11Z");
       }
-      .heart.on { background: radial-gradient(circle at 35% 35%, #fda4af, #e11d48); }
+      .heart.on { background: radial-gradient(circle at 26% 30%, #fff 0 8%, #ff605b 12% 38%, #ef2654 62%); }
 
       #hud-combo {
         font-family: var(--title);
@@ -233,7 +232,11 @@
         transform: scale(1.06);
       }
 
-      #hud-orders, #hud-tray { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+      #hud-orders, #hud-tray { display: flex; gap: 6px; align-items: center; }
+      #hud-orders { min-width: 0; }
+      #hud-tray { flex: none; }
+      .order-chip, .tray-slot { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .tray-slot { box-shadow: inset 4px 0 var(--dish, transparent); }
       .order-chip {
         font-size: 12px;
         font-weight: 800;
@@ -259,15 +262,46 @@
       .tray-slot.warn { background: #fdba74; }
       .tray-slot.spoiled { background: #44403c; color: #fecaca; }
 
-      #hud-hint { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
-      #hud-rive-mode {
-        font-size: 11px;
-        font-weight: 800;
-        padding: 2px 8px;
-        border-radius: 999px;
-        background: #e0f2fe;
-        border: 2px solid var(--ink);
-        color: #0369a1;
+      #hud-hint {
+        font-size: 13px;
+        font-weight: 700;
+        text-align: center;
+        color: #fff3cb;
+        flex: 1;
+        min-width: 0;
+      }
+      #hud-orders:has(.order-chip:nth-child(3)) ~ #hud-hint { display: none; }
+      @media (max-width: 1110px) {
+        #btn-hud-restart, #btn-hud-mute { display: none; }
+        .hud-brand-group { min-width: 0; }
+        .hud-brand-group > div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        .hud-pesos-box { white-space: nowrap; }
+        #hud-shell { padding: 3px 6px; top: 2px; }
+        .order-chip, .tray-slot { font-size: 11px; padding: 2px 6px; }
+      }
+      @media (orientation: landscape) and (max-height: 560px), (orientation: landscape) and (max-width: 900px) {
+        #hud-shell { zoom: .74; }
+        #hud-nena-avatar, .brand { display: none; }
+        #hud-hint { font-size: 12px; }
+        #hud-orders:has(.order-chip:nth-child(2)) ~ #hud-hint { display: none; }
+      }
+      @media (max-aspect-ratio: 4/5) {
+        .hud-top, .hud-row, #hud-orders { flex-wrap: wrap; }
+        .hud-brand-group, .hud-actions, #hud-hint { flex: 1 0 100%; }
+        .hud-actions { justify-content: space-between; }
+        #hud-orders, #hud-tray { width: 100%; justify-content: center; }
+        #hud-shell { gap: 8px; padding: 8px; }
+      }
+
+      @media (min-aspect-ratio: 3/5) and (max-aspect-ratio: 4/5) {
+        #hud-shell { zoom: 0.8; }
+        .hud-top { gap: 4px; }
+        .hud-brand-group, .hud-actions { flex: 1 0 auto; }
+        .brand, #hud-nena-avatar { display: none; }
+      }
+      @media (min-aspect-ratio: 4/5) and (orientation: portrait) {
+        #hud-shell { zoom: 0.8; }
+        #hud-nena-avatar, .brand { display: none; }
       }
 
       /* ===== ANIME FEVER SPEED-LINE BANNER ===== */
@@ -405,11 +439,30 @@
         width: min(1000px, 93vw, 166vh);
         flex: none;
         container-type: inline-size;
+        isolation: isolate;
         background: repeating-conic-gradient(from 4deg at 73% 50%, #fff4a644 0 10deg, transparent 10deg 20deg),
           radial-gradient(circle at 73% 50%, #fffcd3 0 14%, #ffd649 35%, #ff963b 90%);
         border: 5px solid var(--ink);
         border-radius: 36px;
         box-shadow: inset 0 0 0 6px #fff8cb, 0 10px var(--ink), 0 22px 36px #24072277;
+      }
+      .poster::before {
+        content: "";
+        position: absolute;
+        inset: 6px;
+        border-radius: 25px;
+        z-index: -1;
+        background: radial-gradient(#9223374a 17%, transparent 21%) 0 0 / 7px 7px;
+        mask-image: linear-gradient(135deg, black, transparent 26% 68%, black);
+      }
+      .street-art {
+        position: absolute;
+        z-index: -1;
+        bottom: 6px;
+        left: 6px;
+        width: calc(100% - 12px);
+        height: 41%;
+        border-radius: 0 0 26px 26px;
       }
       .poster-layout {
         display: grid;
@@ -431,6 +484,20 @@
         paint-order: stroke fill;
         text-shadow: 0 .043em #ffbd29, 0 .093em #401827;
         filter: drop-shadow(0 .39cqw #401827) drop-shadow(0 .36cqw #fff5cd);
+      }
+      .poster h1::after {
+        content: "★  KAIN NA!  ★";
+        display: block;
+        margin: .9em auto 0;
+        width: fit-content;
+        font-size: .16em;
+        line-height: 1.55;
+        letter-spacing: .14em;
+        padding: 0 .9em;
+        background: #30304c;
+        color: #ffdf6c;
+        text-shadow: none;
+        -webkit-text-stroke: 0;
       }
       .poster h1 span {
         display: block;
@@ -504,7 +571,25 @@
           background-size: 200% 100%;
           background-position-x: 96%;
         }
-        .poster-layout {
+        .poster::before {
+        content: "";
+        position: absolute;
+        inset: 6px;
+        border-radius: 25px;
+        z-index: -1;
+        background: radial-gradient(#9223374a 17%, transparent 21%) 0 0 / 7px 7px;
+        mask-image: linear-gradient(135deg, black, transparent 26% 68%, black);
+      }
+      .street-art {
+        position: absolute;
+        z-index: -1;
+        bottom: 6px;
+        left: 6px;
+        width: calc(100% - 12px);
+        height: 41%;
+        border-radius: 0 0 26px 26px;
+      }
+      .poster-layout {
           grid-template-columns: 100%;
           grid-template-areas: "logo" "art" "menu";
           padding: 7cqw 2cqw;
@@ -664,7 +749,7 @@
             <div class="hud-brand-group">
               <img id="hud-nena-avatar" alt="Aling Nena" />
               <div>
-                <div class="brand">MANILA RUSH</div>
+                <div class="brand">MANILA <span>RUSH</span></div>
                 <div><span id="hud-day">Day 1</span> · <span id="hud-theme">Soft Opening</span></div>
               </div>
             </div>
@@ -696,10 +781,8 @@
           <div class="hud-row">
             <div id="hud-orders"></div>
             <div id="hud-hint"></div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <div id="hud-tray"></div>
-              <div id="hud-rive-mode">Rive WebGL2 Ready · Anime HUD</div>
-            </div>
+            <div id="hud-tray"></div>
+            <div id="hud-rive-mode" hidden></div>
           </div>
           <p id="hud-status" class="sr-only"></p>
         </div>
@@ -709,6 +792,15 @@
 
       <section id="screen-title" class="screen active">
         <div class="poster">
+          <svg class="street-art" aria-hidden="true" viewBox="0 0 1000 225" preserveAspectRatio="none">
+            <!-- Rooftops, roadside utility lines and a jeepney silhouette. -->
+            <path fill="#ef683d" opacity=".5" d="M0 51H47V87H83V46H104V107H139V72H186V111H229V94H254V144H349V101H390V42H405V22H415V42H429V96H453V73H474V122H497V52H523V92H562V71H575V108H627V129H692V97H744V39H783V106H814V70H849V96H870V22H895V12H905V22H919V99H944V52H1000V225H0Z"/>
+            <path fill="#ac3950" d="M0 144L46 112L92 144V177H166V157H204V174H325V137H372V182H412V136L468 105L523 136V168H564V140H611V189H669V181H755V163H842V120L902 84L963 120V147H1000V225H0Z"/>
+            <path fill="none" stroke="#592342" stroke-width="3" d="M0 184Q206 211 465 56Q694 205 964 45L1000 52M465 56Q725 226 964 45L1000 61M441 50H487M935 40H990"/>
+            <path stroke="#592342" stroke-width="8" d="M464 34L473 214M964 21L955 214"/>
+            <path fill="#592342" d="M0 184H69V213H518L533 184L547 174H659L687 198H734L753 216H790V174H837V189H914V142H1000V225H0Z"/>
+            <path fill="#ffa144" d="M544 191H561V205H544Z M566 191H584V205H566Z M589 191H607V205H589Z M612 191H630V205H612Z M643 187H660L676 202H643Z M933 160H944V181H933Z M970 160H982V181H970Z"/>
+          </svg>
           <div class="poster-layout">
             <h1>Manila <span>Rush</span></h1>
             <div class="poster-menu">
@@ -730,7 +822,7 @@
           <h2>How to Play</h2>
           <div class="help-block">
             <h3>The Shift</h3>
-            <p>Each day is a timed lunch service. Hit the 1-star peso quota before the bell, or the day fails. Three angry walk-outs close the carinderia immediately.</p>
+            <p>Run lunch shifts across Manila. After the barangay fiesta, keep going with a new neighborhood special each day. Hit the 1-star peso quota before the bell, or the day fails. Three angry walk-outs close the carinderia immediately.</p>
           </div>
           <div class="help-block">
             <h3>Seating Guests</h3>
@@ -764,13 +856,13 @@
           <div class="kicker" id="brief-kicker">Day 1</div>
           <h2 id="brief-title">Soft Opening</h2>
           <p class="lede" id="brief-pacing"></p>
-          <h3>New Today</h3>
+          <h3 id="brief-unlocks-label">New Today</h3>
           <div id="brief-unlocks" class="grid"></div>
           <h3>Daily Peso Quota</h3>
           <div id="brief-quota" class="stars"></div>
           <p id="brief-bank" style="font-weight:800; margin-top:12px;"></p>
           <div class="actions">
-            <button type="button" id="btn-start-shift">🔥 Open the Carinderia</button>
+            <button type="button" id="btn-start-shift">Open the Carinderia</button>
             <button type="button" id="btn-brief-menu" class="secondary">Main Menu</button>
           </div>
         </div>
@@ -792,7 +884,7 @@
 
       <section id="screen-shop" class="screen">
         <div class="card">
-          <div class="kicker">Between Services</div>
+          <div class="kicker" id="shop-stats"></div>
           <div class="shop-header">
             <h2>Aling Nena's Upgrade Shop</h2>
             <div id="shop-bank">Bank ₱0</div>
@@ -800,19 +892,6 @@
           <div id="shop-grid" class="shop-grid"></div>
           <div class="actions">
             <button type="button" id="btn-shop-next">Open Next Day ▶</button>
-          </div>
-        </div>
-      </section>
-
-      <section id="screen-victory" class="screen">
-        <div class="card">
-          <div class="kicker">★ Barangay Fiesta Finale ★</div>
-          <h2>Salamat, Aling Nena!</h2>
-          <p class="lede" id="victory-copy"></p>
-          <div id="victory-stats" class="score-stats"></div>
-          <div class="actions">
-            <button type="button" id="btn-victory-again">Play Again</button>
-            <button type="button" id="btn-victory-menu" class="secondary">Main Menu</button>
           </div>
         </div>
       </section>

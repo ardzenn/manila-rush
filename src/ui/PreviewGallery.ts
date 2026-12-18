@@ -28,27 +28,27 @@ export function mountPreviewGallery(mode: PreviewMode): void {
   let bodyHtml = "";
 
   if (mode === "aling-nena") {
-    title = "Aling Nena — Anime Character Sheet";
-    subtitle = "Cel-shaded protagonist sprites: signature fiesta hair bun, crimson-gold apron, tsinelas & bilao serving tray";
+    title = "Aling Nena · Motion studies";
+    subtitle = "Watch the walk cycle, kitchen gestures and serving stride side by side.";
     const poses: { pose: NenaPose; label: string; desc: string }[] = [
       { pose: "idle", label: "Idle", desc: "Warm carinderia welcome" },
-      { pose: "walk_a", label: "Walk Frame A", desc: "Left tsinelas stride" },
-      { pose: "walk_b", label: "Walk Frame B", desc: "Right tsinelas stride" },
-      { pose: "serve", label: "Serving Tray", desc: "Carrying bamboo bilao" },
+      { pose: "walk_a", label: "Walking", desc: "Four-frame stride" },
+      { pose: "work", label: "At the stove", desc: "Spoon and wrist action" },
+      { pose: "serve", label: "Serving Tray", desc: "Balancing the tray" },
       { pose: "happy", label: "Happy / Fever", desc: "Sabay serve & combo cheer" },
       { pose: "flustered", label: "Flustered", desc: "Burnt dish / walk-out sweatdrop" },
     ];
     bodyHtml = `<div class="pv-grid-3">${poses
       .map(
         (p) => `<div class="pv-card">
-          <div class="pv-stage"><img src="${renderNenaDataUrl(p.pose)}" alt="${p.label}" /></div>
+          <div class="pv-stage"><img data-pose="${p.pose}" src="${renderNenaDataUrl(p.pose)}" alt="${p.label}" /></div>
           <div class="pv-name">${p.label}</div>
           <div class="pv-meta">${p.desc}</div>
         </div>`
       )
       .join("")}</div>`;
   } else if (mode === "npcs") {
-    title = "Barangay Regulars — 5 Filipino Anime NPC Archetypes";
+    title = "Barangay Regulars · Cast sheet";
     subtitle = "Distinct Philippine outfits & expressive anime mood states (Happy, Eating, Stressed Sweatdrop, Angry Vein)";
     const archetypes: CustomerArchetypeId[] = [
       "estudyante",
@@ -218,6 +218,12 @@ export function mountPreviewGallery(mode: PreviewMode): void {
       }
       .pv-mood-cell img { width: 72px; height: 80px; object-fit: contain; }
       .pv-mood-cell span { font-size: 11px; font-weight: 900; margin-top: -2px; }
+      @media (max-width: 700px) {
+        .pv-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .pv-header { flex-wrap: wrap; }
+        .pv-npc-row { grid-template-columns: minmax(0, 1fr); }
+        .pv-moods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
     </style>
     <div class="pv-wrap">
       <header class="pv-header">
@@ -225,9 +231,35 @@ export function mountPreviewGallery(mode: PreviewMode): void {
           <h1>${title}</h1>
           <p>${subtitle}</p>
         </div>
-        <div class="pv-badge">MANILA RUSH · ANIME EDITION</div>
+        <div class="pv-badge">MANILA RUSH · STREET KITCHEN</div>
       </header>
       ${bodyHtml}
     </div>
   `;
+
+  if (mode !== "aling-nena") return;
+  const cycles: Partial<Record<NenaPose, NenaPose[]>> = {
+    walk_a: ["walk_a", "walk_mid_a", "walk_b", "walk_mid_b"],
+    serve: ["serve_a", "serve", "serve_b", "serve"],
+    work: ["work", "work", "idle", "idle", "idle", "idle"],
+  };
+  const tracks = Object.entries(cycles).map(([pose, frames]) => ({
+    img: app.querySelector<HTMLImageElement>(`img[data-pose="${pose}"]`)!,
+    frames: frames.map(frame => renderNenaDataUrl(frame)),
+  }));
+  const toggle = document.createElement("button");
+  app.querySelector(".pv-header")?.append(toggle);
+  let timer: number | undefined;
+  let frame = 0;
+  function play(active: boolean) {
+    window.clearInterval(timer);
+    timer = undefined;
+    toggle.textContent = active ? "Pause motion" : "Play motion";
+    if (active) timer = window.setInterval(() => {
+      frame++;
+      for (const track of tracks) track.img.src = track.frames[frame % track.frames.length];
+    }, 145);
+  }
+  toggle.onclick = () => play(timer === undefined);
+  play(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 }

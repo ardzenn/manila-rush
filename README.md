@@ -1,6 +1,6 @@
 # Manila Rush
 
-A browser-based 2D top-down Filipino carinderia time-management game. You play **Aling Nena** across five lunch services: seat the queue, cook eight dishes on five stations, chain combos into Fever, and hit the daily peso quota before three guests walk out.
+A browser-based 2D top-down Filipino carinderia time-management game. You play **Aling Nena** across an ongoing circuit of Manila neighborhoods. Seat the queue, cook eight dishes on five stations, chain combos into Fever, and hit the daily peso quota before three guests walk out.
 
 **Bayanihan** — Serve three perfect dishes, then tap the glowing parol to pause waiting guests’ patience for five seconds.
 
@@ -26,11 +26,11 @@ npm run build
 npm run preview
 ```
 
-Progress is saved in `localStorage` under `manila-rush-save-v1` (day, bank, upgrades, stars, mute). **Continue** picks up the day brief, the upgrade shop, or the fiesta ending.
+Progress is saved in `localStorage` under `manila-rush-save-v1` (day, bank, upgrades, stars, mute). **Continue** picks up the day brief, the upgrade shop, or the next district.
 
 ## How to play
 
-Each day is a timed shift. Clear the **1-star peso quota** when the bell rings for a pass, and push for 2 or 3 stars. **Three walk-outs** close the carinderia immediately. Between days, spend the bank in the upgrade shop. Day 5 is the barangay fiesta.
+Each day is a timed shift. Clear the **1-star peso quota** when the bell rings for a pass, and push for 2 or 3 stars. **Three walk-outs** close the carinderia immediately. Between days, spend the bank in the upgrade shop. Day 5 opens the full menu. From Day 6 onward, cycle through five districts, chase daily specials for ₱40 per perfect plate, and spend ₱300 on an optional 15-second head start.
 
 | Day | Theme | New dishes | New guests | 1★ / 2★ / 3★ |
 | --- | --- | --- | --- | --- |
@@ -79,11 +79,11 @@ Keep a single overlay canvas. Expected state machine: `HUD_StateMachine`, with n
 ```text
 src/
   main.ts                 Boot Phaser, the DOM shell, and the Rive bridge
-  game/director.ts        5-day flow, save, shop, pause
+  game/director.ts        ongoing shift flow, save, shop, pause
   scenes/KitchenScene.ts  Top-down carinderia simulation
   entities/               Aling Nena and guests
   systems/                Orders, timers, audio, save, waves, upgrades
   data/                   Menu, stations, customers, days
   rive/RiveHudBridge.ts   Phaser ↔ Rive contract + DOM HUD
-  ui/GameShell.ts         Title, brief, scoreboard, shop, victory
+  ui/GameShell.ts         Title, brief, scoreboard, shop
 ```

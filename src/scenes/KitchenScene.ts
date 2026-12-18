@@ -1,7 +1,7 @@
 import { Bayanihan } from "./Bayanihan";
 import Phaser from "phaser";
 import { CUSTOMER_ARCHETYPES } from "../data/customers";
-import { getDayConfig } from "../data/days";
+import { getDayConfig, routeStop, SPECIAL_BONUS } from "../data/days";
 import { MENU_DISHES, dishShort } from "../data/menu";
 import { STATIONS, STATION_LIST } from "../data/stations";
 import { AlingNena } from "../entities/AlingNena";
@@ -9,7 +9,7 @@ import { CustomerActor } from "../entities/CustomerActor";
 import { makeDishGraphic } from "../graphics/art";
 import { registerAnimeFoodTextures } from "../graphics/animeFood";
 import { registerAnimeCharacterTextures } from "../graphics/animeCharacters";
-import { registerAnimeEnvironmentTextures } from "../graphics/animeEnvironment";
+import { addStreetTraffic, registerAnimeEnvironmentTextures } from "../graphics/animeEnvironment";
 import type { SceneHooks } from "../game/hooks";
 import { OrderSystem } from "../systems/OrderSystem";
 import { cookSpecFor, recipesForStation, type RecipeChoice } from "../systems/recipes";
@@ -106,6 +106,7 @@ export class KitchenScene extends Phaser.Scene {
   private alingNena: AlingNena | null = null;
   private customers: CustomerRuntime[] = [];
   private readonly actors = new Map<string, CustomerActor>();
+  private readonly departing = new Set<CustomerActor>();
   private readonly stationViews = new Map<StationId, StationView>();
   private tableViews: TableView[] = [];
   private counterSlots: (TrayItem | null)[] = [];
@@ -115,9 +116,6 @@ export class KitchenScene extends Phaser.Scene {
   private recipeButtons: Phaser.GameObjects.GameObject[] = [];
   private markers: Phaser.GameObjects.Graphics | null = null;
   private markerLabels: Phaser.GameObjects.Text[] = [];
-  private banderitas: Phaser.GameObjects.Graphics | null = null;
-  private banderitaPhase = 0;
-
   private simActive = false;
   private paused = false;
   private shiftEnded = false;
@@ -161,6 +159,7 @@ export class KitchenScene extends Phaser.Scene {
     this.lantern = undefined;
     this.customers = [];
     this.actors.clear();
+    this.departing.clear();
     this.stationViews.clear();
     this.tableViews = [];
     this.counterSlots = Array.from({ length: this.mods.counterSlots }, () => null);
@@ -174,7 +173,8 @@ export class KitchenScene extends Phaser.Scene {
     this.simActive = this.launch.playing;
     this.paused = false;
     this.shiftEnded = false;
-    this.shiftTimeRemainingSec = getDayConfig(this.launch.day).shiftDurationSec;
+    this.shiftTimeRemainingSec = getDayConfig(this.launch.day).shiftDurationSec +
+      (this.launch.upgrades.includes("market_prep") ? 15 : 0);
     this.shiftElapsed = 0;
     this.spawnTimer = 0.35;
     this.customerSeq = 0;
@@ -242,8 +242,6 @@ export class KitchenScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     const dt = Math.min(deltaMs / 1000, 0.1);
-    this.banderitaPhase += dt * 2.2;
-    this.drawBanderitas(this.banderitaPhase);
     if (!this.simActive || this.paused || this.shiftEnded || !this.alingNena || !this.hooks) return;
     const delta = dt;
     this.shiftElapsed += delta;
@@ -313,7 +311,7 @@ export class KitchenScene extends Phaser.Scene {
 
     this.tickSpawn(delta);
     this.tickAtmosphere(delta);
-    this.syncActors();
+    this.syncActors(delta);
     this.drawMarkers();
     this.refreshStations();
     this.refreshTables();
@@ -415,38 +413,7 @@ export class KitchenScene extends Phaser.Scene {
 
   private drawFloor(): void {
     this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, "anime_bg_carinderia").setDepth(0);
-    this.banderitas = this.add.graphics().setDepth(3);
-    this.drawBanderitas(0);
-  }
-
-  private drawBanderitas(phase: number): void {
-    if (!this.banderitas) return;
-    const g = this.banderitas;
-    g.clear();
-    // Rope arc across top storefront
-    g.lineStyle(2.5, 0x231815, 0.9);
-    g.beginPath();
-    g.moveTo(18, 92);
-    for (let x = 18; x <= GAME_WIDTH - 18; x += 40) {
-      const sag = Math.sin((x / GAME_WIDTH) * Math.PI) * 5 + Math.sin(phase + x * 0.015) * 2.5;
-      g.lineTo(x, 92 + sag);
-    }
-    g.strokePath();
-
-    // Vibrant fiesta triangular banderitas gently swaying
-    const colors = [0xef4444, 0xfacc15, 0x0ea5e9, 0xec4899, 0x22c55e, 0xf97316];
-    let idx = 0;
-    for (let x = 36; x <= GAME_WIDTH - 48; x += 48) {
-      if (Math.abs(x - GAME_WIDTH / 2) < 224) continue;
-      const sag = Math.sin((x / GAME_WIDTH) * Math.PI) * 5 + Math.sin(phase + x * 0.015) * 2.5;
-      const sway = Math.sin(phase * 1.4 + idx * 0.7) * 3.5;
-      const y = 92 + sag;
-      g.fillStyle(colors[idx % colors.length], 1);
-      g.fillTriangle(x - 14, y, x + 14, y, x + sway, y + 22);
-      g.lineStyle(2, 0x231815, 0.95);
-      g.strokeTriangle(x - 14, y, x + 14, y, x + sway, y + 22);
-      idx += 1;
-    }
+    addStreetTraffic(this, this.currentDay);
   }
 
   private createStations(): void {
@@ -455,7 +422,6 @@ export class KitchenScene extends Phaser.Scene {
       this.add.image(pos.x, pos.y, `anime_station_${def.id}`).setDepth(4);
       const card = this.add
         .rectangle(pos.x, pos.y, STATION_W, STATION_H, 0xfff8eb, 0.001)
-        .setStrokeStyle(3.5, 0x231815)
         .setDepth(5);
       this.add
         .text(pos.x, pos.y - 38, def.name, {
@@ -612,7 +578,6 @@ export class KitchenScene extends Phaser.Scene {
       this.add.image(pos.x, pos.y, unlocked ? "anime_table_open" : "anime_table_locked").setDepth(4);
       const card = this.add
         .rectangle(pos.x, pos.y, TABLE_W, TABLE_H, 0xfff8eb, 0.001)
-        .setStrokeStyle(3.5, unlocked ? 0x231815 : 0x57534e)
         .setDepth(5)
         .setInteractive({ useHandCursor: true });
       const stains = this.add
@@ -935,6 +900,9 @@ export class KitchenScene extends Phaser.Scene {
       this.hooks?.audio.play("serve");
       this.burst(table.x, table.y, 0xfbbf24, 8);
       this.float(table.x, table.y - 56, result.matchedDishes.map((id) => dishShort(id)).join(" + "));
+      if (result.specialBonus) {
+        this.float(table.x + 42, table.y + 8, "Special +₱" + result.specialBonus, "#72ffcf");
+      }
       if (result.sabayServeBonus > 0) {
         this.float(table.x, table.y - 78, `Sabay +₱${result.sabayServeBonus}`, "#fde68a");
         this.hooks?.onToast("Sabay Serve! +₱25");
@@ -1220,11 +1188,15 @@ export class KitchenScene extends Phaser.Scene {
     }
   }
 
-  private syncActors(): void {
+  private syncActors(delta = 0): void {
+    for (const actor of this.departing) {
+      if (actor.updateExit(delta)) this.departing.delete(actor);
+    }
     const alive = new Set(this.customers.map((customer) => customer.id));
     for (const [id, actor] of this.actors) {
       if (alive.has(id)) continue;
-      actor.destroy();
+      actor.depart(false);
+      this.departing.add(actor);
       this.actors.delete(id);
     }
     const queue = this.queuedCustomers();
@@ -1238,14 +1210,14 @@ export class KitchenScene extends Phaser.Scene {
         });
       }
       const selected = this.selectedCustomerId === customer.id || this.drag?.id === customer.id;
-      actor.sync(customer, selected);
+      actor.sync(customer, selected, delta);
       if (this.drag?.id === customer.id && this.drag.moved) continue;
       if (customer.phase === "queued") {
         const index = Math.max(0, queue.findIndex((entry) => entry.id === customer.id));
-        actor.setPosition(QUEUE_X, QUEUE_Y[index] ?? QUEUE_Y[QUEUE_Y.length - 1]);
+        actor.moveTo(QUEUE_X, QUEUE_Y[index] ?? QUEUE_Y[QUEUE_Y.length - 1], delta);
       } else if (customer.tableId) {
         const table = this.tableViews.find((entry) => entry.tableId === customer.tableId);
-        if (table) actor.setPosition(table.x - 88, table.y + 6);
+        if (table) actor.moveTo(table.x - 88, table.y + 6, delta);
       }
     }
   }
@@ -1321,7 +1293,7 @@ export class KitchenScene extends Phaser.Scene {
       const hot =
         STATIONS[id].dishIds.some((dishId) => needed.has(dishId)) &&
         (station.slots.some((slot) => slot.state === "idle" || slot.state === "ready") || station.riceScoops > 0);
-      view.card.setStrokeStyle(hot || urgent ? 4.5 : 3, urgent ? 0xef4444 : hot ? 0xfacc15 : 0x231815);
+      view.card.setStrokeStyle(hot || urgent ? 4.5 : 0, urgent ? 0xef4444 : hot ? 0xfacc15 : 0x231815);
     }
   }
 
@@ -1360,11 +1332,11 @@ export class KitchenScene extends Phaser.Scene {
         table.label.setText(selecting ? `Table ${table.tableId} · Seat here!` : `Table ${table.tableId} · Open`);
         table.patience.setDisplaySize(0, 7);
         table.stains.setVisible(false);
-        table.card.setStrokeStyle(selecting ? 4.5 : 3, selecting ? 0x22c55e : 0x231815);
+        table.card.setStrokeStyle(selecting ? 4.5 : 0, selecting ? 0x22c55e : 0x231815);
       } else {
         table.stains.setVisible(false);
         table.card.setFillStyle(0xfacc15, 0.08);
-        table.card.setStrokeStyle(3.5, 0xf59e0b);
+        table.card.setStrokeStyle();
         table.label.setText(`T${table.tableId} ${GUEST_SHORT[customer.archetypeId]}  ${"♥".repeat(customer.hearts)}`);
         const pct = customer.maxPatienceSec <= 0 ? 0 : customer.patienceSec / customer.maxPatienceSec;
         table.patience.setDisplaySize(150 * Math.max(0, Math.min(1, pct)), 7);
@@ -1584,6 +1556,8 @@ export class KitchenScene extends Phaser.Scene {
     }
     if (queued.length > 0 && open) return "Seat guests: tap a table, tap a guest twice, or drag them.";
     if (this.tableViews.some((table) => table.needsCleaning)) return "Bus dirty tables before the queue loses patience.";
+    const stop = routeStop(this.currentDay);
+    if (stop) return "Perfect " + dishShort(stop.special) + " earns +₱" + SPECIAL_BONUS + " today.";
     return "Chain seats, cooks, serves, or cleans. A 5x chain starts Fever.";
   }
 
@@ -1805,10 +1779,12 @@ export class KitchenScene extends Phaser.Scene {
 
   private removeCustomer(id: string): void {
     const index = this.customers.findIndex((customer) => customer.id === id);
+    const leaving = this.customers[index];
     if (index >= 0) this.customers.splice(index, 1);
     const actor = this.actors.get(id);
     if (actor) {
-      actor.destroy();
+      actor.depart(leaving?.phase === "walked_out");
+      this.departing.add(actor);
       this.actors.delete(id);
     }
   }

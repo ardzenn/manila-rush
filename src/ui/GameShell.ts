@@ -1,5 +1,5 @@
 import { CUSTOMER_ARCHETYPES } from "../data/customers";
-import { getDayConfig, SHOP_UPGRADES } from "../data/days";
+import { getDayConfig, routeStop, SHOP_UPGRADES, SPECIAL_BONUS } from "../data/days";
 import { MENU_DISHES } from "../data/menu";
 import type { CampaignSave } from "../systems/SaveSystem";
 import type { DishId, ShiftReport } from "../types/game";
@@ -18,8 +18,6 @@ export interface ShellHandlers {
   onScoreMenu(): void;
   onBuy(id: string): void;
   onShopNext(): void;
-  onVictoryAgain(): void;
-  onVictoryMenu(): void;
   onRetry(): void;
   onOverMenu(): void;
   onPause(): void;
@@ -29,7 +27,7 @@ export interface ShellHandlers {
   onToggleMute(): void;
 }
 
-const SCREENS = ["title", "help", "brief", "score", "shop", "victory", "gameover", "pause"] as const;
+const SCREENS = ["title", "help", "brief", "score", "shop", "gameover", "pause"] as const;
 
 export class GameShell {
   private confirmAction: (() => void) | null = null;
@@ -44,8 +42,6 @@ export class GameShell {
     this.on("btn-score-next", () => handlers.onScoreNext());
     this.on("btn-score-menu", () => handlers.onScoreMenu());
     this.on("btn-shop-next", () => handlers.onShopNext());
-    this.on("btn-victory-again", () => handlers.onVictoryAgain());
-    this.on("btn-victory-menu", () => handlers.onVictoryMenu());
     this.on("btn-over-retry", () => handlers.onRetry());
     this.on("btn-over-menu", () => handlers.onOverMenu());
     this.on("btn-pause-resume", () => handlers.onResume());
@@ -91,8 +87,7 @@ export class GameShell {
       return;
     }
     button.hidden = false;
-    const where =
-      save.checkpoint === "shop" ? "shop" : save.checkpoint === "victory" ? "fiesta" : `Day ${save.day}`;
+    const where = save.checkpoint === "shop" ? "Shop" : `Day ${save.day}`;
     button.textContent = `Continue · ${where} · ${formatPeso(save.bankPesos)}`;
   }
 
@@ -103,26 +98,36 @@ export class GameShell {
   showBrief(save: CampaignSave): void {
     this.show("brief");
     const day = getDayConfig(save.day);
-    this.text("brief-kicker", `Day ${day.day} · ${formatClock(day.shiftDurationSec)}`);
+    const prep = save.upgrades.includes("market_prep");
+    const duration = day.shiftDurationSec + (prep ? 15 : 0);
+    this.text("brief-kicker", `Day ${day.day} · ${formatClock(duration)}${prep ? " · Includes 15s prep bonus" : ""}`);
     this.text("brief-title", day.theme);
     this.text("brief-pacing", day.pacingNotes);
-    this.text("brief-bank", `Carried bank ${formatPeso(save.bankPesos)}`);
+    this.text("brief-bank", `Bank ${formatPeso(save.bankPesos)}`);
     const unlocks = document.getElementById("brief-unlocks");
     if (unlocks) {
-      const dishes = day.newDishUnlocks
+      const stop = routeStop(day.day);
+      const featured = stop ? [stop.special] : day.newDishUnlocks;
+      const dishes = featured
         .map((id) => {
           const dish = MENU_DISHES[id];
-          return `<div class="dish-pill"><img class="pill-art" src="${renderDishDataUrl(id, "perfect")}" alt="" />${escapeHtml(dish.name)} · ${formatPeso(dish.pricePesos)}</div>`;
+          const price = stop ? `+${formatPeso(SPECIAL_BONUS)} for perfect` : formatPeso(dish.pricePesos);
+          return `<div class="dish-pill"><img class="pill-art" src="${renderDishDataUrl(id, "perfect")}" alt="" />${escapeHtml(dish.name)} · ${price}</div>`;
         })
         .join("");
       const guests = Object.values(CUSTOMER_ARCHETYPES)
-        .filter((guest) => guest.unlockDay === day.day)
+        .filter((guest) => stop ? guest.id === stop.crowd : guest.unlockDay === day.day)
         .map(
           (guest) =>
             `<div class="guest-pill"><img class="pill-art" src="${renderNpcDataUrl(guest.id, "happy")}" alt="" />${escapeHtml(guest.name)}</div>`
         )
         .join("");
       unlocks.innerHTML = dishes + guests;
+      const heading = document.getElementById("brief-unlocks-label");
+      if (heading) {
+        heading.hidden = !unlocks.childElementCount;
+        heading.textContent = stop ? "Neighborhood special & crowd" : "New Today";
+      }
     }
     const quota = document.getElementById("brief-quota");
     if (quota) {
@@ -172,7 +177,7 @@ export class GameShell {
     }
     const next = document.getElementById("btn-score-next");
     if (next) {
-      next.textContent = !report.passed ? "See the damage" : report.day >= 5 ? "Fiesta night" : "Upgrade shop";
+      next.textContent = report.passed ? "Upgrade shop" : "Review shift";
     }
   }
 
@@ -181,7 +186,8 @@ export class GameShell {
     this.text("shop-bank", `Bank ${formatPeso(save.bankPesos)}`);
     const grid = document.getElementById("shop-grid");
     if (!grid) return;
-    grid.innerHTML = SHOP_UPGRADES.map((upgrade) => {
+    const available = SHOP_UPGRADES.filter((upgrade) => upgrade.id !== "market_prep" || save.day >= 5);
+    grid.innerHTML = available.map((upgrade) => {
       const owned = save.upgrades.includes(upgrade.id);
       const afford = save.bankPesos >= upgrade.costPesos;
       return `<article class="upgrade${owned ? " owned" : ""}">
@@ -197,31 +203,10 @@ export class GameShell {
         if (id) this.handlers.onBuy(id);
       });
     });
-    const next = document.getElementById("btn-shop-next");
-    if (next) next.textContent = save.day >= 5 ? "See the fiesta" : `Open Day ${save.day + 1}`;
-  }
-
-  showVictory(save: CampaignSave): void {
-    this.show("victory");
+    const nextDay = getDayConfig(save.day + 1);
+    this.text("btn-shop-next", `Day ${nextDay.day} · ${nextDay.theme} ▶`);
     const stars = save.dayStars.reduce((sum, value) => sum + value, 0);
-    this.text(
-      "victory-copy",
-      `${stars} of 15 stars. The bank closes at ${formatPeso(save.bankPesos)}. The barangay is full and the kawali can rest.`
-    );
-    const stats = document.getElementById("victory-stats");
-    if (stats) {
-      stats.innerHTML = [
-        ["Stars", `${stars}/15`],
-        ["Bank", formatPeso(save.bankPesos)],
-        ["Tips", formatPeso(save.lifetimeTips)],
-        ["Dishes", String(save.lifetimeDishes)],
-        ["Walk-outs", String(save.lifetimeWalkouts)],
-        ["Best chain", `${save.bestCombo}×`],
-        ["Upgrades", String(save.upgrades.length)],
-      ]
-        .map(([label, value]) => `<div><span>${label}</span><strong>${escapeHtml(value)}</strong></div>`)
-        .join("");
-    }
+    this.text("shop-stats", `★ ${stars} lifetime stars · ${save.lifetimeDishes} dishes served`);
   }
 
   showGameOver(report: ShiftReport): void {

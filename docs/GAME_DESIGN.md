@@ -55,7 +55,7 @@ Batch stations (**Rice Cooker** and **Kaldero**) reward foresight before the lun
 
 **Heart Meter Rules:** 4–5 hearts pay full tip + happy emote; 2–3 hearts pay half tip; 1 heart flashes red with zero tip; 0 hearts triggers an angry walk-out and 1 Reputation Strike. Serving a drink first or tapping a table once for *"Malapit na po!"* pauses drain for 3 seconds.
 
-## 5. 5-Day Progression & Upgrade Shop
+## 5. Ongoing Progression & Upgrade Shop
 
 | Day & Theme | Shift | Tables | New Unlocks | 1★ / 2★ / 3★ Quota | Pacing & Rush Beat |
 | --- | --- | --- | --- | --- | --- |
@@ -66,6 +66,8 @@ Batch stations (**Rice Cooker** and **Kaldero**) reward foresight before the lun
 | **Day 5: Barangay Fiesta** | 2:30 | 4 tables | Halo-Halo Special | ₱1,400 / ₱1,850 / ₱2,300 | All 8 dishes & 5 customer types; twin rush waves + melting Halo-Halo. |
 
 **Upgrade Shop (9 upgrades):** Turbo Rice Cooker (₱150), Fast Tsinelas +25% walk speed (₱160), 3rd Counter Slot (₱170), 2nd Kawali Burner (₱180), Electric Ice Shaver (₱190), Electric Fan & Decor +20% patience (₱200), Double Grill Grate (₱210), Jumbo Kaldero (₱220), 4th Dining Table (₱250).
+
+After Day 5, shifts continue through Binondo, Ermita, Sampaloc, Intramuros and Quiapo. Each has a signature crowd. An eight-dish special rotation overlaps three rush timings. Every other table requests the special and each perfect special pays ₱40 extra. Each circuit raises targets by ₱75 and shortens arrival intervals by 0.1 seconds for eight circuits, then difficulty levels off. The Early Market Run costs ₱300 and adds 15 seconds until the next successful shift.
 
 ## 6. Scoring, Combos & Fail States
 

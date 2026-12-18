@@ -164,7 +164,7 @@ export interface CustomerRuntime {
 }
 
 export interface DayConfig {
-  day: 1 | 2 | 3 | 4 | 5;
+  day: number;
   theme: string;
   shiftDurationSec: number;
   tableCount: number;

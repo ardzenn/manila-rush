@@ -31,8 +31,6 @@ if (previewParam === "aling-nena" || previewParam === "npcs" || previewParam ===
     onScoreMenu: () => director.quitToTitle(),
     onBuy: (id) => director.buy(id),
     onShopNext: () => director.leaveShop(),
-    onVictoryAgain: () => director.playAgain(),
-    onVictoryMenu: () => director.quitToTitle(),
     onRetry: () => director.beginShift(),
     onOverMenu: () => director.quitToTitle(),
     onPause: () => director.pause(),

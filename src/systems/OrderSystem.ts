@@ -1,5 +1,5 @@
 import { CUSTOMER_ARCHETYPES } from "../data/customers";
-import { getDayConfig } from "../data/days";
+import { getDayConfig, routeStop, SPECIAL_BONUS } from "../data/days";
 import { getUnlockedDishesForDay, MENU_DISHES } from "../data/menu";
 import type {
   ComboActionKind,
@@ -28,6 +28,7 @@ export interface ServeResult {
   matchedQualities: Array<"perfect" | "overcooked">;
   wrongDish: boolean;
   orderCompleted: boolean;
+  specialBonus: number;
   sabayServeBonus: number;
   comboBonus: number;
   comboCount: number;
@@ -144,7 +145,14 @@ export class OrderSystem {
     const itemCount = archetype.minOrderSize + Math.floor(Math.random() * Math.max(1, span));
     const items: CustomerOrder["items"] = [];
     const bag = [...pool];
-    for (let index = 0; index < itemCount; index += 1) {
+    const stop = routeStop(this.day);
+    // Every second table requests the featured dish. Keep the original order size.
+    if (stop && this.orderSeq % 2 === 0) {
+      items.push({ dishId: stop.special, delivered: false });
+      const i = bag.indexOf(stop.special);
+      if (i >= 0) bag.splice(i, 1);
+    }
+    for (let index = items.length; index < itemCount; index += 1) {
       if (bag.length === 0) bag.push(...pool);
       const pick = Math.floor(Math.random() * bag.length);
       const dishId = bag.splice(pick, 1)[0];
@@ -184,6 +192,7 @@ export class OrderSystem {
         matchedQualities,
         wrongDish: servable.length > 0,
         orderCompleted: false,
+        specialBonus: 0,
         sabayServeBonus: 0,
         comboBonus: 0,
         comboCount: this.comboCount,
@@ -194,6 +203,12 @@ export class OrderSystem {
     const allDelivered = order.items.every((item) => item.delivered);
     order.completed = allDelivered;
     this.dishesServed += matchedDishes.length;
+
+    const special = routeStop(this.day)?.special;
+    const specialBonus = SPECIAL_BONUS * matchedDishes.filter(
+      (dish, i) => dish === special && matchedQualities[i] === "perfect"
+    ).length;
+    this.pesos += specialBonus;
 
     let sabayServeBonus = 0;
     if (matchedDishes.length >= 2) {
@@ -215,6 +230,7 @@ export class OrderSystem {
       matchedQualities,
       wrongDish: false,
       orderCompleted: allDelivered,
+      specialBonus,
       sabayServeBonus,
       comboBonus,
       comboCount: this.comboCount,

@@ -2,13 +2,36 @@ import Phaser from "phaser";
 import type { CustomerArchetypeId } from "../types/game";
 import { ANIME_INK } from "./animeFood";
 
-export type NenaPose = "idle" | "walk_a" | "walk_b" | "serve" | "happy" | "flustered";
+export type NenaPose =
+  | "idle"
+  | "walk_a"
+  | "walk_b"
+  | "walk_mid_a"
+  | "walk_mid_b"
+  | "work"
+  | "serve_a"
+  | "serve_b"
+  | "serve"
+  | "happy"
+  | "flustered";
 export type NpcMood = "happy" | "ok" | "stressed" | "angry" | "eating";
 
 const CHAR_W = 192;
 const CHAR_H = 224;
 
-const NENA_POSES: NenaPose[] = ["idle", "walk_a", "walk_b", "serve", "happy", "flustered"];
+const NENA_POSES: NenaPose[] = [
+  "idle",
+  "walk_a",
+  "walk_b",
+  "walk_mid_a",
+  "walk_mid_b",
+  "work",
+  "serve_a",
+  "serve_b",
+  "serve",
+  "happy",
+  "flustered",
+];
 const NPC_ARCHETYPES: CustomerArchetypeId[] = [
   "estudyante",
   "jeepney_driver",
@@ -22,8 +45,8 @@ export function nenaTextureKey(pose: NenaPose): string {
   return `anime_nena_${pose}`;
 }
 
-export function npcTextureKey(archetype: CustomerArchetypeId, mood: NpcMood): string {
-  return `anime_npc_${archetype}_${mood}`;
+export function npcTextureKey(archetype: CustomerArchetypeId, mood: NpcMood, stride: Stride = 0): string {
+  return `anime_npc_${archetype}_${mood}${stride ? "_" + stride : ""}`;
 }
 
 export function registerAnimeCharacterTextures(scene: Phaser.Scene): void {
@@ -37,12 +60,14 @@ export function registerAnimeCharacterTextures(scene: Phaser.Scene): void {
   }
   for (const arch of NPC_ARCHETYPES) {
     for (const mood of NPC_MOODS) {
-      const key = npcTextureKey(arch, mood);
-      if (scene.textures.exists(key)) continue;
-      const tex = scene.textures.createCanvas(key, CHAR_W, CHAR_H);
-      if (!tex) continue;
-      drawNpcCustomer(tex.getContext(), CHAR_W, CHAR_H, arch, mood);
-      tex.refresh();
+      for (const stride of [0, -1, 1] as const) {
+        const key = npcTextureKey(arch, mood, stride);
+        if (scene.textures.exists(key)) continue;
+        const tex = scene.textures.createCanvas(key, CHAR_W, CHAR_H);
+        if (!tex) continue;
+        drawNpcCustomer(tex.getContext(), CHAR_W, CHAR_H, arch, mood, stride);
+        tex.refresh();
+      }
     }
   }
 }
@@ -78,27 +103,9 @@ export function renderNpcDataUrl(archetype: CustomerArchetypeId, mood: NpcMood =
   return url;
 }
 
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-): void {
-  const rr = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rr);
-  ctx.arcTo(x + w, y + h, x, y + h, rr);
-  ctx.arcTo(x, y + h, x, y, rr);
-  ctx.arcTo(x, y, x + w, y, rr);
-  ctx.closePath();
-}
-
 type Cast = CustomerArchetypeId | "nena";
 
-// All portrait paths share the same centerline, with eyes at y=91.
+type Stride = -1 | 0 | 1;
 // Keep large interlocking shadow shapes legible at queue scale.
 function paint(ctx: CanvasRenderingContext2D, d: string, color: string, width = 0): void {
   const p = new Path2D(d);
@@ -115,876 +122,319 @@ function flower(ctx: CanvasRenderingContext2D, x: number, y: number, size: numbe
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(size, size);
-  paint(ctx, "M0 -8 C6 -14 12 -6 8 -2 C16 1 11 11 5 8 C4 15 -6 13 -6 7 C-14 9 -15 -1 -8 -3 C-11 -10 -3 -13 0 -8Z", "#fff9dd", 2);
+  paint(
+    ctx,
+    "M0 -8 C6 -14 12 -6 8 -2 C16 1 11 11 5 8 C4 15 -6 13 -6 7 C-14 9 -15 -1 -8 -3 C-11 -10 -3 -13 0 -8Z",
+    "#fff9dd",
+    2,
+  );
   paint(ctx, "M-4 0 Q0 -8 4 0 Q0 8 -4 0", "#ffaf15");
   ctx.restore();
 }
 
-function drawPortrait(ctx: CanvasRenderingContext2D, cx: number, id: Cast, mood: NpcMood): void {
+type Ctx = CanvasRenderingContext2D;
+type Point = [number, number];
+const colors = {
+  nena: ["#df8957", "#9a4232", "#fff0bf", "#cb4642", "#341e32"],
+  estudyante: ["#f3ae79", "#b95e43", "#ffefdc", "#3178aa", "#162648"],
+  jeepney_driver: ["#b96542", "#79352a", "#ffc525", "#cb4626", "#302431"],
+  office_worker: ["#e69b68", "#ac5441", "#394578", "#222442", "#181932"],
+  tita_lola: ["#edab79", "#b55b47", "#ea516c", "#9c285b", "#39304d"],
+  balikbayan: ["#c77b4b", "#843728", "#00b18e", "#006375", "#272039"],
+};
+
+function drawHead(ctx: Ctx, id: Cast, mood: NpcMood) {
+  const [skin, shade] = colors[id];
+  const ink = "#24172a";
+  const p = (d: string, c: string, w = 0) => paint(ctx, d, c, w);
+  const elder = id === "tita_lola";
+  const broad = id === "jeepney_driver" || id === "balikbayan";
   ctx.save();
-  ctx.translate(cx, 0);
-  ctx.lineJoin = "round";
-  const { skin, skinShadow, hair, hairShine } = id === "nena"
-    ? { skin: "#f6ba87", skinShadow: "#d67d5e", hair: "#301e30", hairShine: "#96545a" }
-    : NPC_STYLES[id];
-  const shape = (path: string, color: string, width = 0) => paint(ctx, path, color, width);
-
-  for (const dir of [-1, 1]) {
+  ctx.translate(0, 40);
+  ctx.rotate(mood === "angry" ? 0.09 : mood === "happy" ? -0.09 : -0.03);
+  ctx.scale(broad ? 1.12 : 1, 1);
+  p("M-15 -3 Q-25 -9 -19 5 L-14 8 M14 -4 Q25 -10 19 4 L14 9", skin, 1.8);
+  const face = broad
+    ? "M-16 -13 L13 -16 L17 3 L14 16 L8 21 H-3 L-16 11Z"
+    : "M-16 -13 L11 -18 L16 -7 L15 7 L6 20 L1 21 L-12 12 L-16 5Z";
+  p(face, skin, 2.3);
+  p(
+    "M-15 -9 L-9 6 L3 19 L-12 11 L-15 5Z M14 -10 L13 5 L7 17 L15 7Z M-14 -1 L8 -7 L14 -2 L11 -15 L-14 -13Z",
+    shade,
+  );
+  p("M4 -1 L3 6 L8 6 L5 8 L1 6Z", shade);
+  p("M4 2 L7 5 L4 5Z", "#ffd89e");
+  p("M-10 5 L-3 4 L-6 8 L-11 7Z M9 4 H13 L11 7Z", "#dc504477");
+  for (const side of [-1, 1]) {
     ctx.save();
-    ctx.scale(dir, 1);
-    shape("M35 90 C49 80 54 104 36 105Z", skin, 3);
-    shape("M40 95 Q47 89 44 99Z", skinShadow);
+    ctx.translate(side * 7.5 + 1.6, 0);
+    ctx.scale(side === -1 ? -1 : 0.83, 1);
+    if (mood === "angry") ctx.rotate(-0.29);
+    if (mood === "stressed") ctx.rotate(0.28);
+    if (mood === "eating" || (elder && mood === "happy")) {
+      p("M-5 2 Q0 -5 6 1 Q0 -1 -5 4Z", ink);
+    } else {
+      p("M-5 1 Q-3 -3 5 -1 L2 2 L-3 3Z", "#fff9e9");
+      p("M-2 -1 H2 Q2 4 -2 2Z M-5 1 Q-3 -4 7 -2 L4 1 Q1 -2 -5 1Z", ink);
+      p("M0 -1 H1 V0 H0Z", "white");
+    }
+    p("M-5 -4 L1 -7 L6 -5 L1 -5 L-5 -2Z", elder ? "#584358" : ink);
+    if (elder || id === "nena") p("M3 4 L7 3 L5 5Z M1 7 L4 13 L1 10Z", shade);
     ctx.restore();
   }
-  const jaw = id === "jeepney_driver" || id === "balikbayan"
-    ? "M-42 87 C-42 31 42 31 42 87 Q44 132 0 132 Q-44 132 -42 87Z"
-    : "M-41 88 C-43 31 43 31 41 88 C41 111 18 131 0 131 C-18 131 -41 111 -41 88Z";
-  shape(jaw, skinShadow, 3.4);
-  shape("M-39 89 C-39 43 35 43 35 88 Q33 117 0 125 Q-34 119 -39 89", skin);
-  if (mood === "angry") {
-    const gloom = ctx.createLinearGradient(0, 62, 0, 101);
-    gloom.addColorStop(0, "#671b4ab3");
-    gloom.addColorStop(1, "#671b4a00");
-    ctx.fillStyle = gloom;
-    ctx.fill(new Path2D(jaw));
+  if (mood === "happy") {
+    p("M-5 10 Q2 12 9 9 Q3 20 -5 10Z", "#fffbdf", 1.1);
+    p("M0 15 L6 14 L3 16Z", shade);
+  } else if (mood === "eating") {
+    p("M-5 10 Q2 15 9 10 Q4 18 -5 10Z", ink);
+  } else if (mood === "angry" || mood === "stressed") {
+    p("M-4 14 L2 10 L9 13 L2 12Z", ink);
+  } else {
+    p("M-6 10 Q0 14 9 10 Q-1 16 -6 10Z", "#732032");
   }
-  for (const dir of [-1, 1]) {
-    ctx.save();
-    ctx.scale(dir, 1);
-    ctx.fillStyle = "#f0455850";
-    ctx.beginPath();
-    ctx.ellipse(24, 104, 8, 4, -0.1, 0, 2 * Math.PI);
-    ctx.fill();
-    shape("M20 106 L23 101 L22 106 M25 106 L28 101 L27 106", "#c5444188");
-    ctx.restore();
-  }
-  shape("M0 98 L-3 103 L2 104Z", "#ad483879");
-
   switch (id) {
     case "nena":
-      // Swept waves, a knotted scarf and a cluster of sampaguita.
-      shape("M-39 99 C-60 59 -32 27 3 35 C47 30 56 77 38 98 Q36 70 19 58 Q8 74 -17 71 L-7 64 Q-38 75 -39 99Z", hair, 3.5);
-      shape("M-39 73 Q-32 43 10 46 Q-3 58 -21 62 L-15 56Z M20 47 Q36 48 41 71Z", hairShine);
-      shape("M-42 60 Q-15 16 34 47 Q-4 34 -42 66Z", "#ff3c49", 2.5);
-      shape("M-30 49 Q-24 41 -9 40 L-16 44Z", "#ffdc62");
-      shape("M-31 51 Q-58 51 -53 34 L-36 42 Q-43 23 -31 21 Q-20 31 -31 51Z", "#ee3255", 3);
-      flower(ctx, -33, 49, 0.94);
-      flower(ctx, -43, 61, 0.55);
-      for (const side of [-1, 1]) {
+      p("M-18 -13 C-43 -33 -12 -41 -6 -29 L0 -18Z", ink, 2);
+      p("M-24 -22 Q-27 -32 -13 -31 L-21 -27 L-17 -26Z", "#934255");
+      p("M-15 10 Q-27 -6 -19 -18 Q-10 -29 5 -22 Q22 -20 17 2 L10 -13 Q8 -6 -6 -7 L0 -11 L-12 -6Z", ink, 2);
+      p("M-16 -9 Q-9 -17 5 -17 L-5 -13 L-2 -16Z M9 -17 L15 -13 L15 -8Z", "#995766");
+      p("M-20 -5 Q-17 -25 6 -23 L13 -19 Q-10 -20 -19 -3Z", "#ff343d", 1.6);
+      p("M-18 -17 L-33 -16 L-24 -12 L-35 -5 L-19 -9Z", "#ef3041", 2);
+      flower(ctx, -18, -14, 0.46);
+      for (const x of [-17, 17]) {
         ctx.save();
-        ctx.scale(side, 1);
-        shape("M40 101 Q50 115 40 116 Q30 115 40 101Z", "#ffc536", 2);
+        ctx.translate(x, 6);
+        p("M0 0 Q7 12 0 12 Q-7 12 0 0Z", "#ffbe21", 1.3);
         ctx.restore();
       }
       break;
     case "estudyante":
-      shape("M-39 95 L-51 78 L-44 76 L-54 56 L-40 58 L-45 39 L-24 45 Q-16 29 7 25 L2 36 Q23 23 47 39 L35 46 Q54 56 47 85 L41 79 L38 96 L28 66 L16 73 L11 60 Q2 74 -13 78 L-8 64 L-29 73 L-28 66Z", hair, 3.4);
-      shape("M-38 57 L-17 48 L-22 55 L3 42 L-1 50 L26 42 L4 56 L7 51 L-21 63 L-16 56Z", "#57518e");
-      shape("M26 56 L40 65 L38 69 L24 60Z M31 51 L43 58 L42 61 L29 55Z", "#ffbd3a");
+      p(
+        "M-16 4 L-24 -10 L-19 -9 L-27 -20 L-15 -17 L-14 -27 L-9 -22 L1 -30 L0 -24 L19 -29 L14 -23 L25 -20 L19 -16 L20 -4 L16 1 L12 -10 L7 -6 L8 -13 L-4 -4 L-1 -12 L-12 -5Z",
+        ink,
+        2,
+      );
+      p("M-19 -14 L-10 -17 L-12 -14 L2 -21 L-3 -16 L14 -20 L-2 -13 L0 -17Z", "#545397");
+      p("M-18 2 L-12 9 L-16 13 L-23 5 L-23 -5 L-20 -8Z", "#ff6e26", 1.5);
       break;
     case "jeepney_driver":
-      shape("M-40 96 Q-61 49 -28 42 Q-23 29 -8 34 Q8 19 22 35 Q52 39 41 93 L34 87 L30 60 L-32 60 L-34 89Z", hair, 3);
-      shape("M-31 48 Q-22 32 -9 41 Q-4 30 11 36Z", hairShine);
-      shape("M37 59 Q54 39 64 52 L48 65 Q62 66 60 83 L39 73Z", "#e12a34", 3);
-      shape("M-45 58 Q-8 33 44 55 L45 74 Q1 58 -44 75Z", "#df283b", 3.5);
-      shape("M-43 62 Q-5 40 43 59 L43 63 Q-8 46 -43 67Z", "#ffd144");
-      shape("M0 106 C-10 99 -11 111 -20 109 Q-16 117 0 110 Q16 117 20 109 C11 111 10 99 0 106", hair);
+      p("M-14 6 L-21 -9 Q-22 -29 10 -23 L18 -14 L17 2 L12 -12 L-10 -10Z", ink, 1.8);
+      p("M-20 -7 Q-23 -28 -3 -26 Q15 -26 17 -13 L30 -9 L13 -8 L4 -12Z", "#e63425", 2.4);
+      p("M-19 -9 Q-10 -17 14 -13 L27 -10 L10 -11Z M-4 -22 L4 -20 L2 -16 L-5 -17Z", "#ffca2e");
+      p("M-9 13 L-4 8 L4 8 L10 9 L12 13 L4 10Z M-9 15 L2 18 L11 15 L7 21 L-2 21Z", ink);
       break;
     case "office_worker":
-      shape("M-39 98 Q-58 48 -21 41 C-6 21 22 45 41 31 L36 42 L50 40 Q47 54 40 60 Q49 66 39 95 L28 62 Q-1 74 -20 59 Q-34 64 -39 98Z", hair, 3.3);
-      shape("M-15 44 Q-4 36 30 45 Q13 54 -4 46 L2 52Z M-38 66 Q-36 48 -24 48Z", hairShine);
+      p("M-15 2 C-28 -12 -13 -26 -7 -22 Q1 -30 18 -27 L13 -23 L24 -23 Q21 -4 2 -8 L8 -13 L-5 -9 L-9 -14Z", ink, 2);
+      p("M-7 -18 L0 -23 L15 -24 L2 -21 L7 -20 L-2 -16Z", "#575375");
+      p("M-13 -3 L-1 -3 L-2 4 L-11 4Z M5 -3 L16 -3 L14 4 L6 4Z M-1 -2 H5", "#94dcff44", 1.6);
       break;
     case "tita_lola":
-      shape("M-39 95 Q-59 73 -43 53 Q-46 34 -25 34 Q-13 18 4 32 Q29 20 34 39 Q56 45 46 65 Q53 81 38 93 Q36 69 13 58 Q-8 78 -27 66Z", hair, 3.3);
-      shape("M-38 59 Q-42 42 -25 41 Q-13 25 4 39 Q25 29 26 44 Q10 40 -3 56 L1 47 Q-17 62 -30 53 L-15 46Z M20 53 Q43 39 40 67Z", hairShine);
-      for (const x of [-41, 41]) {
-        ctx.beginPath();
-        ctx.arc(x, 104, 5.5, 0, 2 * Math.PI);
-        ctx.fillStyle = "#fffaed";
-        ctx.fill();
-        ctx.stroke();
-      }
+      p(
+        "M-15 1 Q-27 -6 -21 -17 Q-24 -26 -13 -26 Q-6 -33 3 -26 Q16 -30 18 -20 Q24 -15 17 -1 L10 -14 Q6 -7 -9 -9Z",
+        "#846e8b",
+        2.4,
+      );
+      p("M-18 -12 Q-16 -24 -10 -22 Q-5 -29 6 -22 L14 -22 L0 -18 L3 -22Z", "#ffefe5");
+      p("M-13 2 H0 Q-1 11 -10 7Z M5 2 H16 Q13 11 6 7Z M0 3 H5", "#ffe9d933", 1.4);
+      flower(ctx, -17, 6, 0.34);
       break;
     case "balikbayan":
-      shape("M-40 91 Q-48 71 -40 63 C-61 42 -33 24 -12 31 Q16 39 33 22 L31 36 L46 32 Q46 45 39 52 Q51 71 39 89 L29 60 Q7 77 -29 63Z", hair, 3.5);
-      shape("M-39 53 Q-36 32 -17 40 Q3 47 21 38 Q0 57 -24 49 L-16 55Z", hairShine);
-      shape("M-8 125 L-5 121 L0 124 L5 121 L8 125 L0 132Z", hair);
+      p(
+        "M-16 4 Q-18 -6 -24 -12 Q-27 -26 -15 -25 Q-8 -31 -1 -26 Q7 -31 14 -25 Q26 -24 17 -8 L15 2 L10 -13 Q1 -7 -9 -13Z",
+        ink,
+        2,
+      );
+      p("M-18 -19 L-9 -24 L-6 -20 L1 -24 L9 -21 L-1 -19 L-2 -17 L-7 -18Z", "#97523c");
+      p("M-15 -4 L-1 -3 Q-2 9 -12 4Z M4 -3 L17 -4 Q14 9 6 4Z M-1 -2 H5", "#103150", 1.8);
+      p("M-12 -2 L-9 3 L-6 3 L-9 -2Z M7 -2 L10 3 L12 2 L10 -2Z", "#57d7df");
       break;
   }
   ctx.restore();
 }
 
-function drawAnimeEye(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  irisTop: string,
-  irisBot: string,
-  mood: "happy" | "ok" | "stressed" | "angry" | "eating",
-  isRight: boolean
-): void {
+// A tapered segment keeps elbows and knees connected across stride poses.
+function segment(ctx: Ctx, from: Point, to: Point, start: number, end: number, fill: string, shade: string) {
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  const length = Math.hypot(dx, dy);
   ctx.save();
-  ctx.translate(x, y);
-
-  if (mood === "eating") {
-    // Joyful curved anime ^ ^ eyes
-    ctx.strokeStyle = ANIME_INK;
-    ctx.lineWidth = 4.2;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.arc(0, 3, 9, Math.PI * 1.12, Math.PI * 1.88, false);
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  const side = isRight ? 1 : -1;
-  if (mood === "angry") {
-    ctx.rotate(-0.32 * side);
-    ctx.scale(1.04, 0.77);
-  } else if (mood === "stressed") {
-    ctx.rotate(0.15 * side);
-  }
-
-  // Sclera
-  ctx.fillStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 9.5, 11.2, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Iris gradient
-  const grad = ctx.createLinearGradient(0, -9, 0, 10);
-  grad.addColorStop(0, irisTop);
-  grad.addColorStop(1, irisBot);
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.ellipse(0, 1, 7.6, 9.2, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Pupil
-  ctx.fillStyle = ANIME_INK;
-  ctx.beginPath();
-  ctx.ellipse(0, 1.5, 3.8, 4.6, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Dual anime catchlights
-  ctx.fillStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.ellipse(-2.8, -3.6, 3.2, 2.5, -0.25, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(2.6, 4.2, 1.7, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Thick upper anime eyelash
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 4.2;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.arc(0, 1, 10, Math.PI * 1.08, Math.PI * 1.92, false);
-  ctx.stroke();
-
-  ctx.save();
-  ctx.scale(side, 1);
-  paint(ctx, "M4 -8 L15 -10 L9 -3Z", ANIME_INK);
-  ctx.restore();
-
-  // Subtle lower lash
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.arc(0, 0, 9.5, Math.PI * 0.2, Math.PI * 0.8, false);
-  ctx.stroke();
-
-  // Expressive eyebrows
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  if (mood === "angry") {
-    if (isRight) {
-      ctx.moveTo(-9, -12);
-      ctx.lineTo(8, -18);
-    } else {
-      ctx.moveTo(-8, -18);
-      ctx.lineTo(9, -12);
-    }
-  } else if (mood === "stressed") {
-    if (isRight) {
-      ctx.moveTo(-8, -17);
-      ctx.lineTo(8, -12);
-    } else {
-      ctx.moveTo(-8, -12);
-      ctx.lineTo(8, -17);
-    }
-  } else if (mood === "happy") {
-    ctx.arc(0, -10, 9, Math.PI * 1.18, Math.PI * 1.82, false);
-  } else {
-    ctx.moveTo(-7, -15);
-    ctx.quadraticCurveTo(0, -17, 7, -15);
-  }
-  ctx.stroke();
-
+  ctx.translate(...from);
+  ctx.rotate(-Math.atan2(dx, dy));
+  paint(
+    ctx,
+    `M${-start} 0 Q0 ${-start * 1.6} ${start} 0 L${end} ${length} q${-end} ${end * 1.45} ${-2 * end} 0Z`,
+    fill,
+    2.2,
+  );
+  paint(ctx, `M${start - 1} 0 L${end - 1} ${length} l${-end} 2 L${start * 0.35} 6 L0 10Z`, shade);
   ctx.restore();
 }
 
-function drawAnimeMouth(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  mood: "happy" | "ok" | "stressed" | "angry" | "eating"
-): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 3;
-  ctx.lineCap = "round";
-
-  if (mood === "happy" || mood === "eating") {
-    ctx.fillStyle = "#e11d48";
-    ctx.beginPath();
-    ctx.moveTo(-9, -1);
-    ctx.quadraticCurveTo(0, 1, 9, -1);
-    ctx.quadraticCurveTo(8, 11, 0, 11);
-    ctx.quadraticCurveTo(-8, 11, -9, -1);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Cute tongue
-    ctx.fillStyle = "#fda4af";
-    ctx.beginPath();
-    ctx.ellipse(0, 7.5, 5, 3, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (mood === "ok") {
-    ctx.beginPath();
-    ctx.moveTo(-7, 1);
-    ctx.quadraticCurveTo(0, 6.5, 7, 1);
-    ctx.stroke();
-  } else if (mood === "stressed") {
-    ctx.beginPath();
-    ctx.moveTo(-8, 4);
-    ctx.quadraticCurveTo(-4, 0, 0, 4);
-    ctx.quadraticCurveTo(4, 8, 8, 4);
-    ctx.stroke();
-  } else {
-    // Angry gritted/shouting mouth
-    ctx.fillStyle = "#991b1b";
-    ctx.beginPath();
-    ctx.moveTo(-9, 7);
-    ctx.quadraticCurveTo(0, -2, 9, 7);
-    ctx.quadraticCurveTo(0, 10, -9, 7);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawEmotionBadge(
-  ctx: CanvasRenderingContext2D,
-  mood: "happy" | "ok" | "stressed" | "angry" | "eating" | "flustered"
-): void {
-  if (mood === "stressed" || mood === "flustered") {
-    // Glossy cyan anime sweatdrop
-    ctx.save();
-    ctx.translate(142, 62);
-    ctx.fillStyle = "#38bdf8";
-    ctx.strokeStyle = ANIME_INK;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.moveTo(0, -14);
-    ctx.bezierCurveTo(10, 0, 10, 13, 0, 14);
-    ctx.bezierCurveTo(-10, 13, -10, 0, 0, -14);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.ellipse(-3, 2, 2.2, 4.5, -0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  } else if (mood === "angry") {
-    // Classic anime cross-vein mark
-    ctx.save();
-    ctx.translate(150, 37);
-    ctx.strokeStyle = "#dc2626";
-    ctx.lineWidth = 4;
-    ctx.lineCap = "round";
-    for (let i = 0; i < 4; i += 1) {
-      ctx.rotate(Math.PI / 2);
-      ctx.beginPath();
-      ctx.moveTo(4, 12);
-      ctx.quadraticCurveTo(5, 5, 12, 4);
-      ctx.stroke();
-    }
-    ctx.restore();
-  } else if (mood === "happy" || mood === "eating") {
-    // Golden anime sparkles
-    const drawStar = (sx: number, sy: number, r: number, color: string) => {
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.fillStyle = color;
-      ctx.strokeStyle = ANIME_INK;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(0, -r);
-      ctx.quadraticCurveTo(r * 0.25, -r * 0.25, r, 0);
-      ctx.quadraticCurveTo(r * 0.25, r * 0.25, 0, r);
-      ctx.quadraticCurveTo(-r * 0.25, r * 0.25, -r, 0);
-      ctx.quadraticCurveTo(-r * 0.25, -r * 0.25, 0, -r);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    };
-    drawStar(32, 34, 9, "#fde047");
-    drawStar(159, 39, 7, "#fef08a");
-  }
-}
-
-export function drawAlingNena(
-  ctx: CanvasRenderingContext2D,
+function drawFigure(
+  ctx: Ctx,
   w: number,
   h: number,
-  pose: NenaPose = "idle"
-): void {
+  id: Cast,
+  mood: NpcMood,
+  stride: Stride,
+  pose: NenaPose = "idle",
+) {
   ctx.save();
   ctx.clearRect(0, 0, w, h);
-  const cx = w / 2;
+  ctx.translate(w / 2, 0);
+  ctx.lineJoin = "round";
+  const [skin, shade, cloth, fold, pants] = colors[id];
+  const p = (d: string, c: string, width = 0) => paint(ctx, d, c, width);
+  const chef = id === "nena";
+  const driver = id === "jeepney_driver";
+  const elder = id === "tita_lola";
+  const student = id === "estudyante";
+  const visitor = id === "balikbayan";
+  const serving = pose.startsWith("serve");
+  const passing = pose.startsWith("walk_mid");
+  const walking = passing || stride !== 0;
+  const step = passing ? (pose === "walk_mid_a" ? 1 : -1) : stride;
+  const spread = driver || visitor ? 1.16 : elder ? 1.07 : student ? 0.93 : 1;
+  const lift = passing ? -2 : stride ? 2 : 0;
 
-  const walkShift = pose === "walk_a" ? -5 : pose === "walk_b" ? 5 : 0;
-  const bobY = pose === "walk_a" || pose === "walk_b" ? -4 : pose === "happy" ? -5 : 0;
-
-  // Ground shadow
-  ctx.fillStyle = "rgba(35, 24, 21, 0.25)";
-  ctx.beginPath();
-  ctx.ellipse(cx, 206, 42, 11, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.translate(0, bobY);
-
-  // Tsinelas / legs with animated step
-  const leftFootY = pose === "walk_a" ? 194 : 200;
-  const rightFootY = pose === "walk_b" ? 194 : 200;
-
-  // Legs
-  ctx.fillStyle = "#e3a67b";
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 3.2;
-  roundRect(ctx, cx - 22 + walkShift * 0.4, 174, 14, 24, 6);
-  ctx.fill();
-  ctx.stroke();
-  roundRect(ctx, cx + 8 - walkShift * 0.4, 174, 14, 24, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  // Signature Filipino tsinelas (coral-red slippers)
-  for (const [fx, fy] of [[cx - 16 + walkShift * 0.5, leftFootY], [cx + 16 - walkShift * 0.5, rightFootY]] as const) {
-    ctx.fillStyle = "#dc2626";
-    ctx.beginPath();
-    ctx.ellipse(fx, fy, 13, 6.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = "#fde047";
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(fx - 5, fy - 1);
-    ctx.lineTo(fx, fy - 5);
-    ctx.lineTo(fx + 5, fy - 1);
-    ctx.stroke();
-    ctx.strokeStyle = ANIME_INK;
-    ctx.lineWidth = 3.2;
+  for (const side of [-1, 1]) {
+    const back = side * step === 1;
+    const knee: Point = [side * (walking ? (back ? 10 : 16) : side < 0 ? 13 : 18), back ? 157 : 162];
+    const heel: Point = [
+      side * (passing ? 12 : walking ? (back ? 8 : 20) : side < 0 ? 17 : 24),
+      back ? (passing ? 170 : 181) : 194,
+    ];
+    segment(ctx, [side * 12, 121 + lift], knee, 14, 10, pants, "#171426");
+    segment(
+      ctx,
+      knee,
+      heel,
+      10,
+      6,
+      chef || elder || driver || visitor ? skin : pants,
+      chef || elder || driver || visitor ? shade : "#171426",
+    );
+    ctx.save();
+    ctx.translate(...heel);
+    ctx.scale(side, 1);
+    if (back) ctx.rotate(passing ? 0.17 : 0.49);
+    p("M-7 -1 L5 -4 L10 1 L19 5 L20 11 H-8Z", chef ? "#bf263c" : student ? "#fff1d1" : pants, 2.5);
+    p("M-7 8 L18 7 L19 10 H-7Z M1 0 L8 1 L10 4 H4Z", chef ? "#ffc936" : student ? "#e34322" : "#e7c2a4");
+    ctx.restore();
   }
-
-  // Hair back bun (behind head)
-  ctx.fillStyle = "#2b1b17";
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 3.6;
-  ctx.beginPath();
-  ctx.arc(cx, 32, 22, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  // Gloss highlight on bun
-  ctx.fillStyle = "#5c3d31";
-  ctx.beginPath();
-  ctx.ellipse(cx - 7, 25, 8, 4, -0.4, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Neck and shoulder line behind the head.
-  ctx.save();
-  ctx.translate(cx, 0);
-  paint(ctx, "M-24 139 Q-20 123 0 122 Q20 123 24 139Z", "#cf755a", 3);
-  ctx.restore();
-
-  // Crisp white puffed-sleeve Filipino blouse
-  ctx.fillStyle = "#fffaf0";
-  ctx.beginPath();
-  ctx.moveTo(cx - 34, 134);
-  ctx.quadraticCurveTo(cx - 38, 168, cx - 30, 184);
-  ctx.lineTo(cx + 30, 184);
-  ctx.quadraticCurveTo(cx + 38, 168, cx + 34, 134);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Puffed sleeves
-  for (const dir of [-1, 1]) {
-    ctx.fillStyle = "#fff7ed";
-    ctx.beginPath();
-    ctx.ellipse(cx + dir * 35, 144, 15, 13, dir * 0.35, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Vibrant crimson & mango-gold fiesta apron
-  ctx.fillStyle = "#e11d48";
-  ctx.beginPath();
-  ctx.moveTo(cx - 24, 136);
-  ctx.lineTo(cx + 24, 136);
-  ctx.lineTo(cx + 33, 185);
-  ctx.quadraticCurveTo(cx, 193, cx - 33, 185);
-  ctx.closePath();
-  ctx.fill();
-
-  // Cel shading on right side of apron
-  ctx.save();
-  ctx.clip();
-  ctx.translate(cx, 0);
-  paint(ctx, "M-32 134 H32 V192 H10 L17 172 L6 175 L19 143 H-32Z", "#ad123c");
-  ctx.translate(-cx, 0);
-  // Gold embroidered fiesta border along hem
-  ctx.fillStyle = "#facc15";
-  ctx.fillRect(cx - 36, 176, 72, 6);
-  ctx.restore();
-  ctx.stroke();
-
-  ctx.save();
-  ctx.translate(cx, 0);
-  paint(ctx, "M-26 147 Q0 151 26 147 L27 153 Q0 157 -27 153Z", "#ffdb54", 1.7);
-  ctx.restore();
-
-  // Apron front pocket with floral emblem
-  ctx.fillStyle = "#fb7185";
-  roundRect(ctx, cx - 16, 156, 32, 18, 6);
-  ctx.fill();
-  ctx.stroke();
-  flower(ctx, cx, 165, 0.65);
-  ctx.fillStyle = "#fff4c0";
-  for (let i = -3; i <= 3; i++) ctx.fillRect(cx + i * 8 - 2, 177, 4, 4);
-
-  // Apron neck strap
-  ctx.strokeStyle = "#facc15";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(cx - 17, 136);
-  ctx.lineTo(cx - 10, 126);
-  ctx.moveTo(cx + 17, 136);
-  ctx.lineTo(cx + 10, 126);
-  ctx.stroke();
-
-  // Arms & hands
-  ctx.fillStyle = "#f0b78e";
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 3.2;
-  if (pose === "serve") {
-    // Raised hands holding bamboo bilao tray
-    ctx.beginPath();
-    ctx.ellipse(cx - 42, 152, 9, 8, -0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(cx + 42, 152, 9, 8, 0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Woven bamboo serving tray
-    ctx.fillStyle = "#d97706";
-    ctx.beginPath();
-    ctx.ellipse(cx, 157, 50, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#fbbf24";
-    ctx.beginPath();
-    ctx.ellipse(cx, 155, 43, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (pose === "happy") {
-    // Cheerful raised arms
-    ctx.beginPath();
-    ctx.ellipse(cx - 46, 136, 9, 8, -0.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(cx + 46, 136, 9, 8, 0.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+  ctx.translate(step * 2, lift);
+  ctx.scale(spread, 1);
+  if (student) p("M-13 68 Q-48 56 -43 93 L-44 122 L-14 127Z", "#2466ac", 3);
+  if (chef) {
+    p("M-25 104 L-50 122 L-37 124 L-49 143 L-24 128Z", "#d22246", 2);
+    p("M-10 60 Q-38 58 -39 77 L-31 110 L-35 162 L26 166 L35 147 L25 110 L36 72 Q33 60 9 60Z", cloth, 3);
+    p("M-30 74 L-15 90 L7 101 L-18 106 L-28 142Z M16 64 L28 66 L22 95Z", "#e59c6c");
+    p(
+      "M-21 62 L-12 61 L-9 76 L14 75 L17 61 L23 63 L20 94 L26 113 L34 160 Q17 172 -31 159 L-25 113 L-15 93Z",
+      "#ed2837",
+      2.5,
+    );
+    p(
+      "M-16 79 L-6 94 L15 100 L-9 102 L-21 137 L-14 128 L-22 160 L-30 157 L-24 120Z M13 116 L24 137 L21 130 L31 156 L14 154Z",
+      "#921841",
+    );
+    p("M-24 102 L24 99 L26 110 L-26 113Z", "#ffb42c", 2);
+    p("M-30 152 L32 155 L33 159 L-30 156Z", "#ffd958");
+    p("M-10 120 L17 118 L17 136 L4 142 L-10 137Z", "#be1b35", 1.8);
+    flower(ctx, 4, 130, 0.72);
   } else {
-    ctx.beginPath();
-    ctx.ellipse(cx - 40, 158 + walkShift * 0.4, 8.5, 7.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(cx + 40, 158 - walkShift * 0.4, 8.5, 7.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    p("M-8 60 L-30 65 L-27 91 L-24 103 L-30 129 L26 132 L23 99 L30 66 L11 60Z", cloth, 3);
+    p("M-28 69 L-10 99 L10 106 L-14 110 L-1 114 L-21 123 L17 128 L-28 127 L-23 103Z M21 85 L12 91 L25 80Z", fold);
+    if (student) {
+      p("M-19 63 L-6 91 L6 87 L18 62 L8 59 L2 75 L-8 61Z", "#24568c", 1.8);
+      p("M-4 82 L5 80 L11 108 L5 114 L-2 108Z", "#f64031", 1.7);
+      p("M-25 66 L-17 61 L-12 124 L-21 125Z", "#2689cf", 2);
+    } else if (driver) {
+      p("M-11 61 Q2 95 16 60Z", skin, 2);
+      p("M-23 105 L25 80 L23 92 L-24 113Z M-24 119 L24 96 V99 L-25 124Z", "#d93417");
+      p("M-28 70 Q-23 55 -11 60 L-11 111 L-26 110Z", "#fff3d6", 2);
+      p("M-25 105 H-12 V109 H-25Z", "#dc2834");
+    } else if (elder) {
+      p("M-26 112 L26 111 L33 172 Q0 182 -32 172Z", "#662053", 2.5);
+      p("M-17 63 Q-2 95 19 63 Q2 109 -17 63Z", "#fffaeb", 1.4);
+      flower(ctx, -11, 93, 0.74);
+      flower(ctx, 4, 103, 0.45);
+      flower(ctx, 19, 86, 0.5);
+    } else if (visitor) {
+      p("M-12 62 H10 L18 131 L-9 129Z", "#fff4df", 1.7);
+      for (const [x, y] of [
+        [-20, 81],
+        [-17, 108],
+        [19, 83],
+        [20, 115],
+      ])
+        flower(ctx, x, y, 0.58);
+      p("M-11 64 L-24 74 L-10 87Z M10 63 L23 71 L12 89Z", "#73eeaf", 2);
+    } else {
+      p("M-15 64 H15 L1 116Z", "#f2f4ef", 2);
+      p("M-4 65 H5 L6 95 L1 104 L-4 95Z", "#fc5a4c");
+      p("M-15 63 L-23 78 L-14 80 L-19 84 L1 116Z M16 64 L23 76 L16 79 L21 82 L1 116Z", "#5a6eab", 1.8);
+      p("M9 94 H22 V111 H9Z", "#f7efd8", 1.6);
+      p("M10 96 H21 V100 H10Z", "#288da4");
+    }
   }
-
-  const faceMood: NpcMood =
-    pose === "flustered" ? "stressed" : pose === "happy" ? "eating" : "happy";
-  drawPortrait(ctx, cx, "nena", faceMood);
-  drawAnimeEye(ctx, cx - 16, 91, "#7c2d12", "#f59e0b", faceMood, false);
-  drawAnimeEye(ctx, cx + 16, 91, "#7c2d12", "#f59e0b", faceMood, true);
-  drawAnimeMouth(ctx, cx, 110, faceMood);
-
-  if (pose === "flustered") drawEmotionBadge(ctx, "flustered");
-  if (pose === "happy") drawEmotionBadge(ctx, "happy");
-
+  p("M-10 45 L-10 61 L2 70 L11 60 L9 46Z", skin, 2);
+  p("M-9 50 L6 55 L-5 63 L-9 60Z", shade);
+  for (const side of [-1, 1]) {
+    const up = pose === "happy" || (side === 1 && pose === "work");
+    const forward = side === step;
+    const arm: Point = [side * 28, 72];
+    const elbow: Point = [side * (up || serving ? 45 : walking ? 37 : 43), up ? 85 : 99];
+    let wrist: Point = [side * 25, 117];
+    if (serving) wrist = [side * 42, 116];
+    else if (up) wrist = pose === "work" ? [65, 104] : [side * 59, 55];
+    else if (passing) wrist = [side * (forward ? 26 : 39), forward ? 109 : 124];
+    else if (walking) wrist = [side * (forward ? 19 : 49), forward ? 86 : 120];
+    else if (pose === "flustered" && side === 1) wrist = [31, 59];
+    else if ((student && side === -1) || (elder && side === 1)) wrist = [side * 19, 83];
+    else if ((driver || visitor || chef) && side === 1) wrist = [side * 35, 130];
+    else if (id === "office_worker" && side === 1) wrist = [9, 99];
+    segment(ctx, arm, elbow, 10, 7, cloth, chef ? "#de9865" : fold);
+    segment(ctx, elbow, wrist, 7, 4.8, skin, shade);
+    ctx.save();
+    ctx.translate(...wrist);
+    ctx.scale(side, 1);
+    if (elder && side === 1 && !walking) {
+      p("M0 3 Q-28 -9 -11 -30 Q8 -23 0 3Z", "#ffcb57", 2);
+      p("M0 1 L-11 -27 L-4 -12 L0 -20Z", "#ae5735");
+    }
+    p("M-6 -3 L-2 -8 L5 -6 L7 2 L3 8 L-4 7 L-7 3Z", skin, 2);
+    p("M-6 1 L0 -3 L-3 3 L5 4 L2 7 L-4 6Z", shade);
+    ctx.restore();
+  }
+  drawHead(ctx, id, mood);
+  if (serving) {
+    p("M-54 108 Q-4 95 54 108 L49 117 Q0 128 -50 117Z", "#b25226", 2.8);
+    p("M-52 108 Q0 97 52 108 Q0 120 -52 108Z", "#ffcd4e", 1.8);
+    p("M-31 102 Q-31 82 -16 89 Q-8 81 1 90 Q11 91 12 104Z", "#fff7d7", 2);
+    p("M7 98 Q11 83 19 91 Q23 82 33 90 L38 99Z", "#d75d25", 2);
+    p("M-38 98 Q0 104 42 97 L29 110 L-26 110Z", "#fffcf2", 2.2);
+    p("M-32 103 L35 103 L31 106 H-29Z", "#198495");
+  }
+  if (pose === "work") p("M61 92 L77 136 Q88 148 80 151 Q68 151 70 138 L58 94Z", "#e09140", 2);
+  if (mood === "stressed") p("M29 24 Q44 48 30 48 Q19 47 29 24Z", "#47d9ff", 2);
+  if (mood === "angry") p("M24 17 L29 7 L33 15 L43 12 L38 21 L45 27 L34 25 L29 32 L29 22Z", "#ff372f", 1.7);
   ctx.restore();
 }
 
-interface NpcStyle {
-  skin: string;
-  skinShadow: string;
-  hair: string;
-  hairShine: string;
-  irisTop: string;
-  irisBot: string;
-  shirt: string;
-  shirtShadow: string;
-  accent: string;
+export function drawAlingNena(ctx: Ctx, w: number, h: number, pose: NenaPose = "idle"): void {
+  const stride = pose === "walk_a" || pose === "serve_a" ? 1 : pose === "walk_b" || pose === "serve_b" ? -1 : 0;
+  const mood = pose === "flustered" ? "stressed" : pose === "happy" || pose.startsWith("serve") ? "happy" : "ok";
+  drawFigure(ctx, w, h, "nena", mood, stride, pose);
 }
-
-const NPC_STYLES: Record<CustomerArchetypeId, NpcStyle> = {
-  estudyante: {
-    skin: "#f7caa8",
-    skinShadow: "#e5a87e",
-    hair: "#1e1b2e",
-    hairShine: "#6366f1",
-    irisTop: "#1e3a8a",
-    irisBot: "#38bdf8",
-    shirt: "#ffffff",
-    shirtShadow: "#dbeafe",
-    accent: "#1d4ed8",
-  },
-  jeepney_driver: {
-    skin: "#df9d6c",
-    skinShadow: "#c27c4d",
-    hair: "#271b16",
-    hairShine: "#78533f",
-    irisTop: "#451a03",
-    irisBot: "#d97706",
-    shirt: "#facc15",
-    shirtShadow: "#ca8a04",
-    accent: "#dc2626",
-  },
-  office_worker: {
-    skin: "#f5c7a3",
-    skinShadow: "#df9f74",
-    hair: "#261c1a",
-    hairShine: "#7c5c52",
-    irisTop: "#312e81",
-    irisBot: "#818cf8",
-    shirt: "#bae6fd",
-    shirtShadow: "#7dd3fc",
-    accent: "#1e3a8a",
-  },
-  tita_lola: {
-    skin: "#f1be98",
-    skinShadow: "#d99b72",
-    hair: "#57534e",
-    hairShine: "#d6d3d1",
-    irisTop: "#4a1d32",
-    irisBot: "#db2777",
-    shirt: "#f472b6",
-    shirtShadow: "#db2777",
-    accent: "#fdf2f8",
-  },
-  balikbayan: {
-    skin: "#e9ae82",
-    skinShadow: "#cd8c5f",
-    hair: "#2d1d15",
-    hairShine: "#925e3c",
-    irisTop: "#064e3b",
-    irisBot: "#10b981",
-    shirt: "#10b981",
-    shirtShadow: "#047857",
-    accent: "#facc15",
-  },
-};
 
 export function drawNpcCustomer(
-  ctx: CanvasRenderingContext2D,
+  ctx: Ctx,
   w: number,
   h: number,
   archetype: CustomerArchetypeId,
-  mood: NpcMood = "happy"
+  mood: NpcMood = "happy",
+  stride: Stride = 0,
 ): void {
-  ctx.save();
-  ctx.clearRect(0, 0, w, h);
-  const cx = w / 2;
-  const s = NPC_STYLES[archetype];
-
-  // Ground shadow
-  ctx.fillStyle = "rgba(35, 24, 21, 0.24)";
-  ctx.beginPath();
-  ctx.ellipse(cx, 206, 40, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Back accessories (backpack for student, back hair wave for tita/lola)
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 3.4;
-  if (archetype === "estudyante") {
-    ctx.fillStyle = "#1d4ed8";
-    roundRect(ctx, cx - 40, 134, 80, 48, 14);
-    ctx.fill();
-    ctx.stroke();
-  } else if (archetype === "tita_lola") {
-    // Soft silver-streaked chignon bob behind head
-    ctx.fillStyle = s.hair;
-    ctx.beginPath();
-    ctx.arc(cx, 94, 48, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Legs / shoes
-  ctx.fillStyle = archetype === "office_worker" ? "#1e293b" : "#334155";
-  roundRect(ctx, cx - 22, 178, 16, 24, 6);
-  ctx.fill();
-  ctx.stroke();
-  roundRect(ctx, cx + 6, 178, 16, 24, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.save();
-  ctx.translate(cx, 0);
-  paint(ctx, "M-24 138 Q-19 119 0 120 Q19 119 24 138Z", s.skinShadow, 3);
-  for (const dir of [-1, 1]) {
-    ctx.save();
-    ctx.scale(dir, 1);
-    paint(ctx, "M6 196 H21 Q33 197 29 205 H5Z", archetype === "estudyante" ? "#f9f4e9" : "#382433", 3);
-    paint(ctx, "M24 144 Q43 138 45 164 C51 179 32 180 31 170Z", s.skin, 3);
-    paint(ctx, "M22 133 Q44 128 48 154 L30 160Z", s.shirt, 3);
-    ctx.restore();
-  }
-  ctx.restore();
-
-  // Torso / shirt with 2-tone cel shading
-  ctx.fillStyle = s.shirt;
-  ctx.beginPath();
-  ctx.moveTo(cx - 34, 134);
-  ctx.quadraticCurveTo(cx - 38, 170, cx - 30, 186);
-  ctx.lineTo(cx + 30, 186);
-  ctx.quadraticCurveTo(cx + 38, 170, cx + 34, 134);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.save();
-  ctx.clip();
-  ctx.translate(cx, 0);
-  paint(ctx, "M-35 132 H38 V190 H-35 V179 L20 182 L12 172 L27 175 L22 163 L24 140 H-35Z", s.shirtShadow);
-  ctx.translate(-cx, 0);
-  ctx.restore();
-  ctx.stroke();
-
-  // Archetype-specific Filipino outfit details!
-  if (archetype === "estudyante") {
-    // Navy sailor/school collar + ribbon tie + backpack straps
-    ctx.fillStyle = "#1e3a8a";
-    ctx.beginPath();
-    ctx.moveTo(cx - 26, 134);
-    ctx.lineTo(cx, 154);
-    ctx.lineTo(cx + 26, 134);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#ef4444";
-    ctx.beginPath();
-    ctx.moveTo(cx, 148);
-    ctx.lineTo(cx - 7, 165);
-    ctx.lineTo(cx, 170);
-    ctx.lineTo(cx + 7, 165);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Backpack straps
-    ctx.fillStyle = "#2563eb";
-    roundRect(ctx, cx - 28, 134, 9, 44, 4);
-    ctx.fill();
-    ctx.stroke();
-    roundRect(ctx, cx + 19, 134, 9, 44, 4);
-    ctx.fill();
-    ctx.stroke();
-  } else if (archetype === "jeepney_driver") {
-    // Iconic white "Good Morning" towel draped over left shoulder!
-    ctx.fillStyle = "#fffdf9";
-    roundRect(ctx, cx - 32, 130, 19, 48, 6);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#ef4444";
-    ctx.fillRect(cx - 30, 164, 15, 4);
-    ctx.fillRect(cx - 30, 171, 15, 3);
-    // Collar scoop
-    ctx.fillStyle = s.skin;
-    ctx.beginPath();
-    ctx.arc(cx, 136, 12, 0, Math.PI, false);
-    ctx.fill();
-    ctx.stroke();
-  } else if (archetype === "office_worker") {
-    // Crisp white collar + navy ID lanyard & Makati/BGC office badge
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.moveTo(cx - 18, 134);
-    ctx.lineTo(cx - 4, 146);
-    ctx.lineTo(cx, 136);
-    ctx.lineTo(cx + 4, 146);
-    ctx.lineTo(cx + 18, 134);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // ID lanyard
-    ctx.strokeStyle = "#1d4ed8";
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(cx - 11, 138);
-    ctx.lineTo(cx, 162);
-    ctx.lineTo(cx + 11, 138);
-    ctx.stroke();
-    ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = ANIME_INK;
-    ctx.lineWidth = 2.4;
-    roundRect(ctx, cx - 9, 160, 18, 14, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#38bdf8";
-    ctx.fillRect(cx - 6, 163, 12, 4);
-  } else if (archetype === "tita_lola") {
-    // Pearl necklace
-    for (let i = -3; i <= 3; i += 1) {
-      ctx.fillStyle = "#fffbeb";
-      ctx.strokeStyle = ANIME_INK;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(cx + i * 6.5, 138 + Math.cos(i * 0.45) * 6, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    // Woven Filipino pamaypay hand fan held on right
-    ctx.save();
-    ctx.translate(cx + 34, 158);
-    ctx.rotate(0.35);
-    ctx.fillStyle = "#fde68a";
-    ctx.strokeStyle = ANIME_INK;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(0, 12);
-    ctx.quadraticCurveTo(-18, -10, 0, -24);
-    ctx.quadraticCurveTo(18, -10, 0, 12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = "#b45309";
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(0, 10);
-    ctx.lineTo(0, -20);
-    ctx.stroke();
-    ctx.restore();
-  } else if (archetype === "balikbayan") {
-    // Crisp white tee under open tropical aloha shirt with hibiscus dots
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(cx - 10, 135, 20, 50);
-    ctx.strokeStyle = ANIME_INK;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(cx - 10, 135);
-    ctx.lineTo(cx - 10, 185);
-    ctx.moveTo(cx + 10, 135);
-    ctx.lineTo(cx + 10, 185);
-    ctx.stroke();
-    // Tropical gold flowers on shirt
-    for (const [fx, fy] of [[cx - 22, 152], [cx + 22, 162], [cx - 20, 173], [cx + 20, 145]] as const) {
-      flower(ctx, fx, fy, 0.47);
-    }
-  }
-
-  ctx.save();
-  ctx.translate(cx, 0);
-  switch (archetype) {
-    case "office_worker":
-      paint(ctx, "M-33 134 H-20 L-9 184 H-29Z M33 134 H20 L9 184 H29Z", "#283960", 2);
-      paint(ctx, "M-20 134 L-28 147 L-13 162Z M20 134 L28 147 L13 162Z", "#546594");
-      break;
-    case "jeepney_driver":
-      paint(ctx, "M-11 163 L31 151 V157 L-11 169Z M-11 174 L31 162 V165 L-11 177Z", "#e54726");
-      break;
-    case "tita_lola":
-      flower(ctx, -19, 157, 0.7);
-      flower(ctx, -9, 169, 0.45);
-      flower(ctx, 10, 163, 0.55);
-      break;
-    case "estudyante":
-      paint(ctx, "M-31 178 H31 L32 186 H-32Z", "#23347c", 2);
-      break;
-    case "balikbayan":
-      paint(ctx, "M-11 134 L-25 142 L-11 151Z M11 134 L25 142 L11 151Z", "#6bdabe", 2);
-      break;
-  }
-  ctx.restore();
-
-  drawPortrait(ctx, cx, archetype, mood);
-
-  // Eyes & mouth
-  drawAnimeEye(ctx, cx - 16, 91, s.irisTop, s.irisBot, mood, false);
-  drawAnimeEye(ctx, cx + 16, 91, s.irisTop, s.irisBot, mood, true);
-  drawAnimeMouth(ctx, cx, archetype === "jeepney_driver" ? 114 : 111, mood);
-
-  // Glasses for Office Worker, Sunglasses for Balikbayan!
-  if (archetype === "office_worker") {
-    ctx.strokeStyle = "#1e293b";
-    ctx.lineWidth = 2.6;
-    ctx.fillStyle = "rgba(224, 242, 254, 0.25)";
-    roundRect(ctx, cx - 30, 81, 25, 19, 5);
-    ctx.fill();
-    ctx.stroke();
-    roundRect(ctx, cx + 5, 81, 25, 19, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx - 5, 89);
-    ctx.lineTo(cx + 5, 89);
-    ctx.stroke();
-    // Anime lens glint
-    ctx.strokeStyle = "rgba(255,255,255,0.85)";
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(cx - 25, 86);
-    ctx.lineTo(cx - 19, 95);
-    ctx.moveTo(cx + 10, 86);
-    ctx.lineTo(cx + 16, 95);
-    ctx.stroke();
-  } else if (archetype === "balikbayan") {
-    // Stylish tinted tropical sunglasses
-    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-    ctx.strokeStyle = "#facc15";
-    ctx.lineWidth = 2.8;
-    roundRect(ctx, cx - 31, 80, 27, 20, 7);
-    ctx.fill();
-    ctx.stroke();
-    roundRect(ctx, cx + 4, 80, 27, 20, 7);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx - 4, 88);
-    ctx.lineTo(cx + 4, 88);
-    ctx.stroke();
-    // Tropical sunset reflection streak
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.8)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(cx - 26, 86);
-    ctx.lineTo(cx - 14, 95);
-    ctx.moveTo(cx + 9, 86);
-    ctx.lineTo(cx + 21, 95);
-    ctx.stroke();
-  }
-
-  drawEmotionBadge(ctx, mood);
-  ctx.restore();
+  drawFigure(ctx, w, h, archetype, mood, stride);
 }
