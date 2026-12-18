@@ -54,9 +54,10 @@ export function renderNenaDataUrl(pose: NenaPose = "idle"): string {
   const hit = charUrlCache.get(key);
   if (hit) return hit;
   const canvas = document.createElement("canvas");
-  canvas.width = CHAR_W;
-  canvas.height = CHAR_H;
+  canvas.width = CHAR_W * 3;
+  canvas.height = CHAR_H * 3;
   const ctx = canvas.getContext("2d");
+  ctx?.scale(3, 3);
   if (ctx) drawAlingNena(ctx, CHAR_W, CHAR_H, pose);
   const url = canvas.toDataURL("image/png");
   charUrlCache.set(key, url);
@@ -95,6 +96,124 @@ function roundRect(
   ctx.closePath();
 }
 
+type Cast = CustomerArchetypeId | "nena";
+
+// All portrait paths share the same centerline, with eyes at y=91.
+// Keep large interlocking shadow shapes legible at queue scale.
+function paint(ctx: CanvasRenderingContext2D, d: string, color: string, width = 0): void {
+  const p = new Path2D(d);
+  ctx.fillStyle = color;
+  ctx.fill(p);
+  if (width) {
+    ctx.strokeStyle = ANIME_INK;
+    ctx.lineWidth = width;
+    ctx.stroke(p);
+  }
+}
+
+function flower(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size, size);
+  paint(ctx, "M0 -8 C6 -14 12 -6 8 -2 C16 1 11 11 5 8 C4 15 -6 13 -6 7 C-14 9 -15 -1 -8 -3 C-11 -10 -3 -13 0 -8Z", "#fff9dd", 2);
+  paint(ctx, "M-4 0 Q0 -8 4 0 Q0 8 -4 0", "#ffaf15");
+  ctx.restore();
+}
+
+function drawPortrait(ctx: CanvasRenderingContext2D, cx: number, id: Cast, mood: NpcMood): void {
+  ctx.save();
+  ctx.translate(cx, 0);
+  ctx.lineJoin = "round";
+  const { skin, skinShadow, hair, hairShine } = id === "nena"
+    ? { skin: "#f6ba87", skinShadow: "#d67d5e", hair: "#301e30", hairShine: "#96545a" }
+    : NPC_STYLES[id];
+  const shape = (path: string, color: string, width = 0) => paint(ctx, path, color, width);
+
+  for (const dir of [-1, 1]) {
+    ctx.save();
+    ctx.scale(dir, 1);
+    shape("M35 90 C49 80 54 104 36 105Z", skin, 3);
+    shape("M40 95 Q47 89 44 99Z", skinShadow);
+    ctx.restore();
+  }
+  const jaw = id === "jeepney_driver" || id === "balikbayan"
+    ? "M-42 87 C-42 31 42 31 42 87 Q44 132 0 132 Q-44 132 -42 87Z"
+    : "M-41 88 C-43 31 43 31 41 88 C41 111 18 131 0 131 C-18 131 -41 111 -41 88Z";
+  shape(jaw, skinShadow, 3.4);
+  shape("M-39 89 C-39 43 35 43 35 88 Q33 117 0 125 Q-34 119 -39 89", skin);
+  if (mood === "angry") {
+    const gloom = ctx.createLinearGradient(0, 62, 0, 101);
+    gloom.addColorStop(0, "#671b4ab3");
+    gloom.addColorStop(1, "#671b4a00");
+    ctx.fillStyle = gloom;
+    ctx.fill(new Path2D(jaw));
+  }
+  for (const dir of [-1, 1]) {
+    ctx.save();
+    ctx.scale(dir, 1);
+    ctx.fillStyle = "#f0455850";
+    ctx.beginPath();
+    ctx.ellipse(24, 104, 8, 4, -0.1, 0, 2 * Math.PI);
+    ctx.fill();
+    shape("M20 106 L23 101 L22 106 M25 106 L28 101 L27 106", "#c5444188");
+    ctx.restore();
+  }
+  shape("M0 98 L-3 103 L2 104Z", "#ad483879");
+
+  switch (id) {
+    case "nena":
+      // Swept waves, a knotted scarf and a cluster of sampaguita.
+      shape("M-39 99 C-60 59 -32 27 3 35 C47 30 56 77 38 98 Q36 70 19 58 Q8 74 -17 71 L-7 64 Q-38 75 -39 99Z", hair, 3.5);
+      shape("M-39 73 Q-32 43 10 46 Q-3 58 -21 62 L-15 56Z M20 47 Q36 48 41 71Z", hairShine);
+      shape("M-42 60 Q-15 16 34 47 Q-4 34 -42 66Z", "#ff3c49", 2.5);
+      shape("M-30 49 Q-24 41 -9 40 L-16 44Z", "#ffdc62");
+      shape("M-31 51 Q-58 51 -53 34 L-36 42 Q-43 23 -31 21 Q-20 31 -31 51Z", "#ee3255", 3);
+      flower(ctx, -33, 49, 0.94);
+      flower(ctx, -43, 61, 0.55);
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        shape("M40 101 Q50 115 40 116 Q30 115 40 101Z", "#ffc536", 2);
+        ctx.restore();
+      }
+      break;
+    case "estudyante":
+      shape("M-39 95 L-51 78 L-44 76 L-54 56 L-40 58 L-45 39 L-24 45 Q-16 29 7 25 L2 36 Q23 23 47 39 L35 46 Q54 56 47 85 L41 79 L38 96 L28 66 L16 73 L11 60 Q2 74 -13 78 L-8 64 L-29 73 L-28 66Z", hair, 3.4);
+      shape("M-38 57 L-17 48 L-22 55 L3 42 L-1 50 L26 42 L4 56 L7 51 L-21 63 L-16 56Z", "#57518e");
+      shape("M26 56 L40 65 L38 69 L24 60Z M31 51 L43 58 L42 61 L29 55Z", "#ffbd3a");
+      break;
+    case "jeepney_driver":
+      shape("M-40 96 Q-61 49 -28 42 Q-23 29 -8 34 Q8 19 22 35 Q52 39 41 93 L34 87 L30 60 L-32 60 L-34 89Z", hair, 3);
+      shape("M-31 48 Q-22 32 -9 41 Q-4 30 11 36Z", hairShine);
+      shape("M37 59 Q54 39 64 52 L48 65 Q62 66 60 83 L39 73Z", "#e12a34", 3);
+      shape("M-45 58 Q-8 33 44 55 L45 74 Q1 58 -44 75Z", "#df283b", 3.5);
+      shape("M-43 62 Q-5 40 43 59 L43 63 Q-8 46 -43 67Z", "#ffd144");
+      shape("M0 106 C-10 99 -11 111 -20 109 Q-16 117 0 110 Q16 117 20 109 C11 111 10 99 0 106", hair);
+      break;
+    case "office_worker":
+      shape("M-39 98 Q-58 48 -21 41 C-6 21 22 45 41 31 L36 42 L50 40 Q47 54 40 60 Q49 66 39 95 L28 62 Q-1 74 -20 59 Q-34 64 -39 98Z", hair, 3.3);
+      shape("M-15 44 Q-4 36 30 45 Q13 54 -4 46 L2 52Z M-38 66 Q-36 48 -24 48Z", hairShine);
+      break;
+    case "tita_lola":
+      shape("M-39 95 Q-59 73 -43 53 Q-46 34 -25 34 Q-13 18 4 32 Q29 20 34 39 Q56 45 46 65 Q53 81 38 93 Q36 69 13 58 Q-8 78 -27 66Z", hair, 3.3);
+      shape("M-38 59 Q-42 42 -25 41 Q-13 25 4 39 Q25 29 26 44 Q10 40 -3 56 L1 47 Q-17 62 -30 53 L-15 46Z M20 53 Q43 39 40 67Z", hairShine);
+      for (const x of [-41, 41]) {
+        ctx.beginPath();
+        ctx.arc(x, 104, 5.5, 0, 2 * Math.PI);
+        ctx.fillStyle = "#fffaed";
+        ctx.fill();
+        ctx.stroke();
+      }
+      break;
+    case "balikbayan":
+      shape("M-40 91 Q-48 71 -40 63 C-61 42 -33 24 -12 31 Q16 39 33 22 L31 36 L46 32 Q46 45 39 52 Q51 71 39 89 L29 60 Q7 77 -29 63Z", hair, 3.5);
+      shape("M-39 53 Q-36 32 -17 40 Q3 47 21 38 Q0 57 -24 49 L-16 55Z", hairShine);
+      shape("M-8 125 L-5 121 L0 124 L5 121 L8 125 L0 132Z", hair);
+      break;
+  }
+  ctx.restore();
+}
+
 function drawAnimeEye(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -117,6 +236,14 @@ function drawAnimeEye(
     ctx.stroke();
     ctx.restore();
     return;
+  }
+
+  const side = isRight ? 1 : -1;
+  if (mood === "angry") {
+    ctx.rotate(-0.32 * side);
+    ctx.scale(1.04, 0.77);
+  } else if (mood === "stressed") {
+    ctx.rotate(0.15 * side);
   }
 
   // Sclera
@@ -156,6 +283,11 @@ function drawAnimeEye(
   ctx.beginPath();
   ctx.arc(0, 1, 10, Math.PI * 1.08, Math.PI * 1.92, false);
   ctx.stroke();
+
+  ctx.save();
+  ctx.scale(side, 1);
+  paint(ctx, "M4 -8 L15 -10 L9 -3Z", ANIME_INK);
+  ctx.restore();
 
   // Subtle lower lash
   ctx.lineWidth = 1.8;
@@ -215,12 +347,12 @@ function drawAnimeMouth(
     ctx.quadraticCurveTo(-8, 11, -9, -1);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
     // Cute tongue
     ctx.fillStyle = "#fda4af";
     ctx.beginPath();
     ctx.ellipse(0, 7.5, 5, 3, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
   } else if (mood === "ok") {
     ctx.beginPath();
     ctx.moveTo(-7, 1);
@@ -272,7 +404,7 @@ function drawEmotionBadge(
   } else if (mood === "angry") {
     // Classic anime cross-vein mark
     ctx.save();
-    ctx.translate(138, 50);
+    ctx.translate(150, 37);
     ctx.strokeStyle = "#dc2626";
     ctx.lineWidth = 4;
     ctx.lineCap = "round";
@@ -303,8 +435,8 @@ function drawEmotionBadge(
       ctx.stroke();
       ctx.restore();
     };
-    drawStar(40, 42, 9, "#fde047");
-    drawStar(152, 48, 7, "#fef08a");
+    drawStar(32, 34, 9, "#fde047");
+    drawStar(159, 39, 7, "#fef08a");
   }
 }
 
@@ -376,18 +508,11 @@ export function drawAlingNena(
   ctx.ellipse(cx - 7, 25, 8, 4, -0.4, 0, Math.PI * 2);
   ctx.fill();
 
-  // Fiesta crimson & gold hair ribbon on bun
-  ctx.fillStyle = "#ef4444";
-  ctx.beginPath();
-  ctx.ellipse(cx - 15, 42, 11, 6, -0.35, 0, Math.PI * 2);
-  ctx.ellipse(cx + 15, 42, 11, 6, 0.35, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = "#facc15";
-  ctx.beginPath();
-  ctx.arc(cx, 43, 6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  // Neck and shoulder line behind the head.
+  ctx.save();
+  ctx.translate(cx, 0);
+  paint(ctx, "M-24 139 Q-20 123 0 122 Q20 123 24 139Z", "#cf755a", 3);
+  ctx.restore();
 
   // Crisp white puffed-sleeve Filipino blouse
   ctx.fillStyle = "#fffaf0";
@@ -422,24 +547,28 @@ export function drawAlingNena(
   // Cel shading on right side of apron
   ctx.save();
   ctx.clip();
-  ctx.fillStyle = "#be123c";
-  ctx.fillRect(cx + 6, 136, 36, 62);
+  ctx.translate(cx, 0);
+  paint(ctx, "M-32 134 H32 V192 H10 L17 172 L6 175 L19 143 H-32Z", "#ad123c");
+  ctx.translate(-cx, 0);
   // Gold embroidered fiesta border along hem
   ctx.fillStyle = "#facc15";
   ctx.fillRect(cx - 36, 176, 72, 6);
   ctx.restore();
   ctx.stroke();
 
+  ctx.save();
+  ctx.translate(cx, 0);
+  paint(ctx, "M-26 147 Q0 151 26 147 L27 153 Q0 157 -27 153Z", "#ffdb54", 1.7);
+  ctx.restore();
+
   // Apron front pocket with floral emblem
   ctx.fillStyle = "#fb7185";
   roundRect(ctx, cx - 16, 156, 32, 18, 6);
   ctx.fill();
   ctx.stroke();
-  // Tiny yellow sampaguita/flower motif on pocket
-  ctx.fillStyle = "#fef08a";
-  ctx.beginPath();
-  ctx.arc(cx, 165, 4, 0, Math.PI * 2);
-  ctx.fill();
+  flower(ctx, cx, 165, 0.65);
+  ctx.fillStyle = "#fff4c0";
+  for (let i = -3; i <= 3; i++) ctx.fillRect(cx + i * 8 - 2, 177, 4, 4);
 
   // Apron neck strap
   ctx.strokeStyle = "#facc15";
@@ -459,6 +588,9 @@ export function drawAlingNena(
     // Raised hands holding bamboo bilao tray
     ctx.beginPath();
     ctx.ellipse(cx - 42, 152, 9, 8, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
     ctx.ellipse(cx + 42, 152, 9, 8, 0.3, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
@@ -476,80 +608,29 @@ export function drawAlingNena(
     // Cheerful raised arms
     ctx.beginPath();
     ctx.ellipse(cx - 46, 136, 9, 8, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
     ctx.ellipse(cx + 46, 136, 9, 8, 0.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else {
     ctx.beginPath();
     ctx.ellipse(cx - 40, 158 + walkShift * 0.4, 8.5, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
     ctx.ellipse(cx + 40, 158 - walkShift * 0.4, 8.5, 7.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
 
-  // Head (warm morena anime skin)
-  ctx.fillStyle = "#f4be96";
-  ctx.beginPath();
-  ctx.ellipse(cx, 88, 42, 41, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Cel shadow crescent along chin/right cheek
-  ctx.save();
-  ctx.clip();
-  ctx.fillStyle = "#e09f74";
-  ctx.beginPath();
-  ctx.ellipse(cx + 14, 98, 42, 40, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#f6c6a2";
-  ctx.beginPath();
-  ctx.ellipse(cx - 4, 82, 38, 36, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  ctx.stroke();
-
-  // Soft anime cheek blush
-  ctx.fillStyle = "rgba(244, 63, 94, 0.28)";
-  ctx.beginPath();
-  ctx.ellipse(cx - 24, 102, 8.5, 4.5, 0, 0, Math.PI * 2);
-  ctx.ellipse(cx + 24, 102, 8.5, 4.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Front anime bangs & framing hair locks
-  ctx.fillStyle = "#2b1b17";
-  ctx.beginPath();
-  ctx.moveTo(cx - 45, 86);
-  ctx.bezierCurveTo(cx - 48, 44, cx - 18, 38, cx, 40);
-  ctx.bezierCurveTo(cx + 18, 38, cx + 48, 44, cx + 45, 86);
-  ctx.quadraticCurveTo(cx + 36, 68, cx + 26, 66);
-  ctx.lineTo(cx + 16, 77);
-  ctx.lineTo(cx + 6, 63);
-  ctx.lineTo(cx - 6, 78);
-  ctx.lineTo(cx - 18, 65);
-  ctx.quadraticCurveTo(cx - 34, 68, cx - 45, 86);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Anime hair angel-ring highlight arc
-  ctx.strokeStyle = "#8c624d";
-  ctx.lineWidth = 3.5;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.arc(cx, 66, 26, Math.PI * 1.18, Math.PI * 1.82, false);
-  ctx.stroke();
-
-  // Expressive anime eyes & mouth
   const faceMood: NpcMood =
     pose === "flustered" ? "stressed" : pose === "happy" ? "eating" : "happy";
+  drawPortrait(ctx, cx, "nena", faceMood);
   drawAnimeEye(ctx, cx - 16, 91, "#7c2d12", "#f59e0b", faceMood, false);
   drawAnimeEye(ctx, cx + 16, 91, "#7c2d12", "#f59e0b", faceMood, true);
   drawAnimeMouth(ctx, cx, 110, faceMood);
-
-  // Tiny anime nose dot
-  ctx.fillStyle = "#c07d56";
-  ctx.beginPath();
-  ctx.arc(cx, 100, 1.8, 0, Math.PI * 2);
-  ctx.fill();
 
   if (pose === "flustered") drawEmotionBadge(ctx, "flustered");
   if (pose === "happy") drawEmotionBadge(ctx, "happy");
@@ -671,6 +752,19 @@ export function drawNpcCustomer(
   ctx.fill();
   ctx.stroke();
 
+  ctx.save();
+  ctx.translate(cx, 0);
+  paint(ctx, "M-24 138 Q-19 119 0 120 Q19 119 24 138Z", s.skinShadow, 3);
+  for (const dir of [-1, 1]) {
+    ctx.save();
+    ctx.scale(dir, 1);
+    paint(ctx, "M6 196 H21 Q33 197 29 205 H5Z", archetype === "estudyante" ? "#f9f4e9" : "#382433", 3);
+    paint(ctx, "M24 144 Q43 138 45 164 C51 179 32 180 31 170Z", s.skin, 3);
+    paint(ctx, "M22 133 Q44 128 48 154 L30 160Z", s.shirt, 3);
+    ctx.restore();
+  }
+  ctx.restore();
+
   // Torso / shirt with 2-tone cel shading
   ctx.fillStyle = s.shirt;
   ctx.beginPath();
@@ -683,8 +777,9 @@ export function drawNpcCustomer(
 
   ctx.save();
   ctx.clip();
-  ctx.fillStyle = s.shirtShadow;
-  ctx.fillRect(cx + 6, 134, 34, 56);
+  ctx.translate(cx, 0);
+  paint(ctx, "M-35 132 H38 V190 H-35 V179 L20 182 L12 172 L27 175 L22 163 L24 140 H-35Z", s.shirtShadow);
+  ctx.translate(-cx, 0);
   ctx.restore();
   ctx.stroke();
 
@@ -804,157 +899,41 @@ export function drawNpcCustomer(
     ctx.lineTo(cx + 10, 185);
     ctx.stroke();
     // Tropical gold flowers on shirt
-    ctx.fillStyle = "#fde047";
     for (const [fx, fy] of [[cx - 22, 152], [cx + 22, 162], [cx - 20, 173], [cx + 20, 145]] as const) {
-      ctx.beginPath();
-      ctx.arc(fx, fy, 4.5, 0, Math.PI * 2);
-      ctx.fill();
+      flower(ctx, fx, fy, 0.47);
     }
   }
 
-  // Head
-  ctx.fillStyle = s.skin;
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 3.6;
-  ctx.beginPath();
-  ctx.ellipse(cx, 88, 41, 40, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Cel face shadow
   ctx.save();
-  ctx.clip();
-  ctx.fillStyle = s.skinShadow;
-  ctx.beginPath();
-  ctx.ellipse(cx + 14, 98, 40, 38, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = s.skin;
-  ctx.beginPath();
-  ctx.ellipse(cx - 4, 82, 37, 35, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Angry anime upper forehead gloom shadow
-  if (mood === "angry") {
-    const gloom = ctx.createLinearGradient(0, 48, 0, 86);
-    gloom.addColorStop(0, "rgba(45, 20, 40, 0.45)");
-    gloom.addColorStop(1, "rgba(45, 20, 40, 0)");
-    ctx.fillStyle = gloom;
-    ctx.fillRect(cx - 45, 48, 90, 38);
+  ctx.translate(cx, 0);
+  switch (archetype) {
+    case "office_worker":
+      paint(ctx, "M-33 134 H-20 L-9 184 H-29Z M33 134 H20 L9 184 H29Z", "#283960", 2);
+      paint(ctx, "M-20 134 L-28 147 L-13 162Z M20 134 L28 147 L13 162Z", "#546594");
+      break;
+    case "jeepney_driver":
+      paint(ctx, "M-11 163 L31 151 V157 L-11 169Z M-11 174 L31 162 V165 L-11 177Z", "#e54726");
+      break;
+    case "tita_lola":
+      flower(ctx, -19, 157, 0.7);
+      flower(ctx, -9, 169, 0.45);
+      flower(ctx, 10, 163, 0.55);
+      break;
+    case "estudyante":
+      paint(ctx, "M-31 178 H31 L32 186 H-32Z", "#23347c", 2);
+      break;
+    case "balikbayan":
+      paint(ctx, "M-11 134 L-25 142 L-11 151Z M11 134 L25 142 L11 151Z", "#6bdabe", 2);
+      break;
   }
   ctx.restore();
-  ctx.stroke();
 
-  // Cheek blush
-  ctx.fillStyle = "rgba(244, 63, 94, 0.25)";
-  ctx.beginPath();
-  ctx.ellipse(cx - 24, 102, 7.5, 4, 0, 0, Math.PI * 2);
-  ctx.ellipse(cx + 24, 102, 7.5, 4, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Hair styles per Filipino archetype
-  ctx.fillStyle = s.hair;
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 3.4;
-  if (archetype === "estudyante") {
-    // Spiky-cute anime bangs
-    ctx.beginPath();
-    ctx.moveTo(cx - 45, 86);
-    ctx.bezierCurveTo(cx - 46, 38, cx + 46, 38, cx + 45, 86);
-    ctx.lineTo(cx + 31, 66);
-    ctx.lineTo(cx + 20, 80);
-    ctx.lineTo(cx + 8, 63);
-    ctx.lineTo(cx - 4, 81);
-    ctx.lineTo(cx - 18, 64);
-    ctx.lineTo(cx - 32, 78);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (archetype === "jeepney_driver") {
-    // Short hair + vibrant red-gold fiesta bandana/cap!
-    ctx.beginPath();
-    ctx.arc(cx, 78, 43, Math.PI, Math.PI * 2, false);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Red jeepney driver bandana
-    ctx.fillStyle = "#dc2626";
-    ctx.beginPath();
-    ctx.moveTo(cx - 43, 72);
-    ctx.quadraticCurveTo(cx, 32, cx + 43, 72);
-    ctx.quadraticCurveTo(cx, 62, cx - 43, 72);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Gold jeepney stripe on bandana
-    ctx.strokeStyle = "#facc15";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(cx - 36, 65);
-    ctx.quadraticCurveTo(cx, 54, cx + 36, 65);
-    ctx.stroke();
-    // Bandana knot tails on right
-    ctx.fillStyle = "#dc2626";
-    ctx.strokeStyle = ANIME_INK;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(cx + 40, 66);
-    ctx.lineTo(cx + 55, 58);
-    ctx.lineTo(cx + 51, 74);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (archetype === "office_worker") {
-    // Sleek side-parted Makati hair
-    ctx.beginPath();
-    ctx.moveTo(cx - 44, 84);
-    ctx.bezierCurveTo(cx - 46, 38, cx + 46, 38, cx + 44, 84);
-    ctx.quadraticCurveTo(cx + 22, 62, cx - 10, 66);
-    ctx.lineTo(cx - 18, 76);
-    ctx.quadraticCurveTo(cx - 32, 66, cx - 44, 84);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (archetype === "tita_lola") {
-    // Soft graceful silver-streaked wave bangs + pearl earrings
-    ctx.beginPath();
-    ctx.moveTo(cx - 44, 88);
-    ctx.bezierCurveTo(cx - 48, 38, cx + 48, 38, cx + 44, 88);
-    ctx.quadraticCurveTo(cx + 26, 62, cx + 4, 66);
-    ctx.quadraticCurveTo(cx - 24, 60, cx - 44, 88);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Pearl earrings
-    ctx.fillStyle = "#fffbeb";
-    ctx.beginPath();
-    ctx.arc(cx - 41, 102, 5, 0, Math.PI * 2);
-    ctx.arc(cx + 41, 102, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else if (archetype === "balikbayan") {
-    // Stylish swept anime hair
-    ctx.beginPath();
-    ctx.moveTo(cx - 44, 84);
-    ctx.bezierCurveTo(cx - 48, 34, cx + 48, 34, cx + 44, 84);
-    ctx.quadraticCurveTo(cx + 28, 60, cx + 10, 72);
-    ctx.quadraticCurveTo(cx - 14, 56, cx - 44, 84);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Hair gloss arc (when no bandana covers it)
-  if (archetype !== "jeepney_driver") {
-    ctx.strokeStyle = s.hairShine;
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.arc(cx, 66, 25, Math.PI * 1.2, Math.PI * 1.8, false);
-    ctx.stroke();
-  }
+  drawPortrait(ctx, cx, archetype, mood);
 
   // Eyes & mouth
   drawAnimeEye(ctx, cx - 16, 91, s.irisTop, s.irisBot, mood, false);
   drawAnimeEye(ctx, cx + 16, 91, s.irisTop, s.irisBot, mood, true);
-  drawAnimeMouth(ctx, cx, 111, mood);
+  drawAnimeMouth(ctx, cx, archetype === "jeepney_driver" ? 114 : 111, mood);
 
   // Glasses for Office Worker, Sunglasses for Balikbayan!
   if (archetype === "office_worker") {

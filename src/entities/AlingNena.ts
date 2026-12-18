@@ -32,13 +32,19 @@ export class AlingNena {
   private readonly leftPlate: Phaser.GameObjects.Arc;
   private readonly rightPlate: Phaser.GameObjects.Arc;
   private readonly queueBadge: Phaser.GameObjects.Text;
-  private readonly trayIcons: Phaser.GameObjects.Container[] = [];
+  private readonly trayIcons: {
+    icon: Phaser.GameObjects.Container;
+    plate: Phaser.GameObjects.Arc;
+  }[] = [];
 
   private walkSpeed = BASE_SPEED;
   private readonly tray: [TrayItem | null, TrayItem | null] = [null, null];
   private readonly actionQueue: QueuedAction[] = [];
   private activeAction: QueuedAction | null = null;
-  private bob = 0;
+  private stride = 0;
+  private breath = 0;
+  private lean = 0;
+  private lift = 0;
   private meltedFlag = false;
   private currentPose: NenaPose = "idle";
   private happyTimer = 0;
@@ -50,7 +56,10 @@ export class AlingNena {
       registerAnimeCharacterTextures(scene);
     }
 
-    this.sprite = scene.add.image(0, -8, nenaTextureKey("idle")).setDisplaySize(86, 100);
+    // Pivot at the painted contact shadow, keeping the feet planted through turns.
+    this.sprite = scene.add.image(0, 34, nenaTextureKey("idle"))
+      .setOrigin(0.5, 0.92)
+      .setDisplaySize(86, 100);
 
     this.leftPlate = scene.add
       .circle(-32, 10, 16, 0xfff8eb, 0.92)
@@ -223,8 +232,8 @@ export class AlingNena {
     const carrying = this.tray[0] !== null || this.tray[1] !== null;
 
     if (!this.activeAction) {
-      this.bob += deltaSec * 2.4;
-      this.sprite.y = -8 + Math.sin(this.bob) * 1.2;
+      this.breath += deltaSec * 2.4;
+      this.animateBody(deltaSec, 0, Math.sin(this.breath) * 0.85);
       const idlePose: NenaPose =
         this.flusteredTimer > 0
           ? "flustered"
@@ -241,13 +250,17 @@ export class AlingNena {
     const dy = this.activeAction.y - this.container.y;
     const dist = Math.hypot(dx, dy);
     const step = this.walkSpeed * deltaSec;
-    this.bob += deltaSec * 14;
-    this.sprite.y = -8 + Math.sin(this.bob) * 2.8;
+    // Distance drives the footfalls so speed upgrades also change the cadence.
+    this.stride += Math.min(dist, step) * Math.PI / 76;
+    const swing = Math.sin(this.stride);
+    const heading = dist > 0 ? dx / dist : 0;
+    const lean = heading * (carrying ? 1.5 : 3) + swing * 0.6;
+    this.animateBody(deltaSec, lean, Math.abs(swing) * (carrying ? 1.5 : 2.5));
     if (Math.abs(dx) > 3) this.sprite.setFlipX(dx < 0);
 
     const walkPose: NenaPose = carrying
       ? "serve"
-      : Math.sin(this.bob) >= 0
+      : swing >= 0
         ? "walk_a"
         : "walk_b";
     this.setPose(walkPose);
@@ -266,6 +279,22 @@ export class AlingNena {
     this.container.setDepth(30 + this.container.y * 0.02);
   }
 
+  private animateBody(deltaSec: number, lean: number, lift: number): void {
+    const ease = 1 - Math.exp(-18 * deltaSec);
+    this.lean += (lean - this.lean) * ease;
+    this.lift += (lift - this.lift) * ease;
+    this.sprite.setAngle(this.lean).setDisplaySize(86, 100 + this.lift);
+
+    // Counterbalance the trays with level plates, even when she changes direction.
+    const offsetX = 24 * Math.sin(this.sprite.rotation);
+    const trayY = 10 - this.lift * 0.28;
+    this.leftPlate.setPosition(-32 + offsetX, trayY);
+    this.rightPlate.setPosition(32 + offsetX, trayY);
+    for (const { icon, plate } of this.trayIcons) {
+      icon.setPosition(plate.x, plate.y);
+    }
+  }
+
   private setPose(pose: NenaPose): void {
     if (pose === this.currentPose) return;
     this.currentPose = pose;
@@ -276,16 +305,16 @@ export class AlingNena {
   }
 
   private refreshTrayVisuals(): void {
-    for (const icon of this.trayIcons) icon.destroy();
+    for (const { icon } of this.trayIcons) icon.destroy();
     this.trayIcons.length = 0;
     this.tray.forEach((item, index) => {
       const plate = index === 0 ? this.leftPlate : this.rightPlate;
       plate.setVisible(Boolean(item));
       if (!item) return;
       const icon = makeDishGraphic(this.scene, item.dishId, 24, item.quality);
-      icon.setPosition(index === 0 ? -32 : 32, 10);
+      icon.setPosition(plate.x, plate.y);
       this.container.add(icon);
-      this.trayIcons.push(icon);
+      this.trayIcons.push({ icon, plate });
     });
   }
 

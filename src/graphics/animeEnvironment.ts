@@ -195,46 +195,8 @@ function drawCarinderiaBackground(ctx: CanvasRenderingContext2D): void {
     }
   }
 
-  // 3. Dining Floor — Warm sunlit Philippine narra wood planks (y: 324..720)
-  ctx.fillStyle = "#d99b66";
-  ctx.fillRect(0, 324, GAME_WIDTH, GAME_HEIGHT - 324);
-  const plankH = 36;
-  for (let y = 324; y < GAME_HEIGHT; y += plankH) {
-    const row = Math.floor((y - 324) / plankH);
-    ctx.fillStyle = row % 2 === 0 ? "#d6945d" : "#c9854f";
-    ctx.fillRect(0, y, GAME_WIDTH, plankH);
-    ctx.strokeStyle = "rgba(92, 45, 22, 0.26)";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(GAME_WIDTH, y);
-    ctx.stroke();
-    // Staggered plank seams
-    const offset = (row % 3) * 85;
-    for (let x = offset; x < GAME_WIDTH; x += 220) {
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x, y + plankH);
-      ctx.stroke();
-    }
-  }
-
-  // Warm diagonal Manila afternoon sunbeams across the carinderia floor
-  ctx.save();
-  const beam = ctx.createLinearGradient(0, 108, 220, 480);
-  beam.addColorStop(0, "rgba(255, 247, 214, 0.22)");
-  beam.addColorStop(1, "rgba(255, 247, 214, 0)");
-  ctx.fillStyle = beam;
-  for (const bx of [80, 420, 820]) {
-    ctx.beginPath();
-    ctx.moveTo(bx, 108);
-    ctx.lineTo(bx + 190, 108);
-    ctx.lineTo(bx + 320, 560);
-    ctx.lineTo(bx + 120, 560);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
+  drawNarraFloor(ctx);
+  drawAfternoonLight(ctx);
 
   // 4. Striped Filipino Carinderia Awning along top storefront (y: 88..112)
   const stripeW = 48;
@@ -280,9 +242,9 @@ function drawCarinderiaBackground(ctx: CanvasRenderingContext2D): void {
   ctx.textBaseline = "middle";
   ctx.lineWidth = 4;
   ctx.strokeStyle = ANIME_INK;
-  ctx.strokeText("★ ALING NENA'S CARINDERIA • MASARAP! ★", 0, -1);
+  ctx.strokeText("★ ALING NENA'S CARINDERIA • MASARAP! ★", 0, -1, 374);
   ctx.fillStyle = "#fef08a";
-  ctx.fillText("★ ALING NENA'S CARINDERIA • MASARAP! ★", 0, -1);
+  ctx.fillText("★ ALING NENA'S CARINDERIA • MASARAP! ★", 0, -1, 374);
   ctx.restore();
 
   // 6. Kitchen / Dining Wooden Counter Divider Rail (y: 314)
@@ -300,7 +262,7 @@ function drawCarinderiaBackground(ctx: CanvasRenderingContext2D): void {
 
   // 7. Potted Tropical Palmera Plants & Bougainvillea accents at corners
   for (const px of [44, GAME_WIDTH - 44]) {
-    drawTropicalPlant(ctx, px, 152);
+    drawTropicalPlant(ctx, px === 44 ? 23 : GAME_WIDTH - 29, 278);
     drawTropicalPlant(ctx, px, 672);
   }
 
@@ -335,35 +297,138 @@ function drawCarinderiaBackground(ctx: CanvasRenderingContext2D): void {
   ctx.setLineDash([]);
 }
 
+function drawNarraFloor(ctx: CanvasRenderingContext2D): void {
+  ctx.save();
+  const shades = ["#ca805b", "#ce855c", "#d49162", "#cc8055", "#d18857"];
+  const height = 36;
+  for (let row = 0, y = 324; y < GAME_HEIGHT; row++, y += height) {
+    const offset = (row % 3) * 76;
+    for (let x = offset - 228, i = 0; x < GAME_WIDTH; x += 228, i++) {
+      const seed = row * 17 + i * 29;
+      ctx.fillStyle = shades[seed % shades.length];
+      ctx.fillRect(x, y, 228, height);
+      ctx.fillStyle = "#642e3960";
+      ctx.fillRect(x, y, 228, 2);
+      ctx.fillRect(x, y + 2, 2, height - 2);
+      ctx.fillStyle = "#ffe3a948";
+      ctx.fillRect(x + 2, y + 2, 226, 2);
+      ctx.fillRect(x + 2, y + 4, 2, height - 5);
+
+      // Taper the grain toward a knot. Keep it quiet underneath the orders.
+      const knot = 46 + (seed * 13) % 124;
+      for (let n = -1; n <= 1; n++) {
+        const v = y + 18 + n * 6;
+        const bend = n * 12 + (seed % 7) - 3;
+        ctx.fillStyle = n === 0 ? "#ffdb922e" : "#7f36301c";
+        ctx.beginPath();
+        ctx.moveTo(x + 8, v);
+        ctx.bezierCurveTo(x + knot, v + bend, x + knot, v + bend, x + 220, v);
+        ctx.bezierCurveTo(x + knot, v + bend + 3, x + knot, v + bend + 3, x + 8, v);
+        ctx.fill();
+      }
+      if (seed % 3 === 0) {
+        ctx.fillStyle = "#68312929";
+        ctx.beginPath();
+        ctx.ellipse(x + knot, y + 19, 11, 2.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawAfternoonLight(ctx: CanvasRenderingContext2D): void {
+  ctx.save();
+  const shade = ctx.createRadialGradient(550, 362, 150, 550, 362, 760);
+  shade.addColorStop(0, "#52294200");
+  shade.addColorStop(0.68, "#52294222");
+  shade.addColorStop(1, "#321d41a6");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 108, GAME_WIDTH, GAME_HEIGHT - 108);
+
+  // Window mullions interrupt the sunlight. The stripes fade into the dining room.
+  const light = ctx.createLinearGradient(0, 113, 0, GAME_HEIGHT);
+  light.addColorStop(0, "#ffefaa26");
+  light.addColorStop(0.48, "#ffe7a855");
+  light.addColorStop(1, "#ffe4ab0a");
+  ctx.fillStyle = light;
+  for (const start of [-240, 145, 545, 945]) {
+    for (const dx of [0, 132]) {
+      const x = start + dx;
+      ctx.beginPath();
+      ctx.moveTo(x, 108);
+      ctx.lineTo(x + 110, 108);
+      ctx.lineTo(x + 436, GAME_HEIGHT);
+      ctx.lineTo(x + 302, GAME_HEIGHT);
+      ctx.fill();
+    }
+  }
+
+  const shadow = ctx.createLinearGradient(0, 325, 0, 355);
+  shadow.addColorStop(0, "#57203275");
+  shadow.addColorStop(1, "#57203200");
+  ctx.fillStyle = shadow;
+  ctx.fillRect(16, 325, GAME_WIDTH - 32, 30);
+  ctx.restore();
+}
+
 function drawTropicalPlant(ctx: CanvasRenderingContext2D, x: number, y: number): void {
   ctx.save();
   ctx.translate(x, y);
-  // Terracotta pot
-  ctx.fillStyle = "#c2410c";
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 2.6;
+  ctx.fillStyle = "#45223959";
   ctx.beginPath();
-  ctx.arc(0, 6, 16, 0, Math.PI * 2);
+  ctx.ellipse(8, 17, 27, 14, 0.15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 2.4;
+  ctx.fillStyle = "#ba4a32";
+  ctx.beginPath();
+  ctx.ellipse(0, 7, 19, 18, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  // Palm fronds
-  const angles = [-2.4, -1.7, -0.9, -0.2, 0.5, 1.3, 2.2];
-  for (const a of angles) {
+  ctx.fillStyle = "#733538";
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 20, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#ffbb78";
+  ctx.stroke();
+
+  // Split-tone leaves grow in two whorls from the lip of the clay pot.
+  ctx.strokeStyle = "#18312e";
+  ctx.lineWidth = 1.8;
+  for (let i = 0; i < 13; i++) {
     ctx.save();
-    ctx.rotate(a);
-    ctx.fillStyle = a % 2 === 0 ? "#16a34a" : "#22c55e";
+    ctx.rotate(i * 2.4);
+    const length = i < 8 ? 32 + (i * 5) % 11 : 21;
+    ctx.fillStyle = i < 8 ? "#18665a" : "#368446";
     ctx.beginPath();
-    ctx.ellipse(16, 0, 15, 6, 0, 0, Math.PI * 2);
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(10, -12, 19, -11, length, -3);
+    ctx.bezierCurveTo(length - 14, 0, 14, 16, 0, 0);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = i < 8 ? "#51a466" : "#9dc949";
+    ctx.beginPath();
+    ctx.moveTo(2, -1);
+    ctx.quadraticCurveTo(14, -14, length - 3, -3);
+    ctx.quadraticCurveTo(16, -5, 2, -1);
+    ctx.fill();
     ctx.restore();
   }
-  // Bougainvillea magenta flower buds
-  ctx.fillStyle = "#ec4899";
-  ctx.beginPath();
-  ctx.arc(-6, -4, 4.5, 0, Math.PI * 2);
-  ctx.arc(7, 3, 4, 0, Math.PI * 2);
-  ctx.fill();
+  for (const [fx, fy] of [[-9, -9], [5, -4], [-3, 7]]) {
+    ctx.save();
+    ctx.translate(fx, fy);
+    for (const pink of ["#ef3a6a", "#ff7491", "#bc285d"]) {
+      ctx.rotate((Math.PI * 2) / 3);
+      ctx.fillStyle = pink;
+      ctx.beginPath();
+      ctx.ellipse(3, 0, 5, 3.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#fff5b2";
+    ctx.fillRect(-1.5, -1.5, 3, 3);
+    ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -398,12 +463,37 @@ function drawStationSprite(ctx: CanvasRenderingContext2D, id: StationId): void {
     ihawan: "#dc2626",
     drink_dessert_bar: "#0284c7",
   };
-  ctx.fillStyle = barColors[id];
+  const enamel = ctx.createLinearGradient(0, oy + 4, 0, oy + 32);
+  enamel.addColorStop(0, "#ffd396");
+  enamel.addColorStop(0.15, barColors[id]);
+  enamel.addColorStop(0.82, barColors[id]);
+  enamel.addColorStop(1, "#713441");
+  ctx.fillStyle = enamel;
   roundRect(ctx, ox + 4, oy + 4, w - 8, 28, 10);
   ctx.fill();
   ctx.strokeStyle = ANIME_INK;
   ctx.lineWidth = 2.4;
   ctx.stroke();
+
+  // Recessed appliance well and enamel rivets.
+  ctx.fillStyle = "#6a433d33";
+  roundRect(ctx, ox + 5, oy + 37, 58, 62, 14);
+  ctx.fill();
+  ctx.fillStyle = "#fff8e8";
+  roundRect(ctx, ox + 6, oy + 40, 56, 59, 13);
+  ctx.fill();
+  ctx.fillStyle = "#70433242";
+  ctx.beginPath();
+  ctx.ellipse(ox + 36, oy + 83, 22, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (const x of [ox + 16, ox + w - 16]) {
+    ctx.fillStyle = "#fff4b6";
+    ctx.beginPath();
+    ctx.arc(x, oy + 18, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
 
   // Station-specific cel-shaded kitchen equipment artwork on left & right margins
   ctx.save();
@@ -424,6 +514,19 @@ function drawStationSprite(ctx: CanvasRenderingContext2D, id: StationId): void {
     ctx.ellipse(0, -18, 19, 7, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = "#463347";
+    roundRect(ctx, -8, -25, 16, 6, 3);
+    ctx.fill();
+    for (const x of [-12, 12]) {
+      ctx.fillStyle = "#fff7db";
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(i * Math.PI / 2) * 2, 1 + Math.sin(i * Math.PI / 2) * 2, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#d9394a";
+      ctx.fillRect(x - 1, 0, 2, 2);
+    }
     // Warm/Cook indicator LED
     ctx.fillStyle = "#22c55e";
     ctx.beginPath();
@@ -469,6 +572,16 @@ function drawStationSprite(ctx: CanvasRenderingContext2D, id: StationId): void {
     ctx.beginPath();
     ctx.arc(-4, -4, 12, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = "#79869d";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#403140";
+    for (const x of [-26, 19]) {
+      roundRect(ctx, x, -6, 7, 12, 3);
+      ctx.fill();
+    }
     // Lid knob
     ctx.fillStyle = "#1c1917";
     ctx.beginPath();
@@ -512,6 +625,20 @@ function drawStationSprite(ctx: CanvasRenderingContext2D, id: StationId): void {
     roundRect(ctx, 4, -14, 18, 30, 5);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = "#642b38";
+    for (const [x, y] of [[-14, 9], [-6, 4], [-8, 11], [-15, 1]]) {
+      ctx.beginPath();
+      ctx.arc(x, y, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#e2f9ff";
+    ctx.fillRect(9, 4, 6, 7);
+    ctx.fillRect(15, -3, 5, 6);
+    ctx.fillStyle = "#432e3b";
+    roundRect(ctx, -21, -21, 22, 6, 3);
+    ctx.fill();
+    roundRect(ctx, 3, -17, 20, 6, 3);
+    ctx.fill();
     // Gloss streaks
     ctx.fillStyle = "rgba(255,255,255,0.65)";
     ctx.fillRect(-16, -13, 4, 22);
@@ -625,18 +752,24 @@ function drawCarinderiaTable(ctx: CanvasRenderingContext2D, unlocked: boolean): 
   ctx.save();
   roundRect(ctx, cx - tw / 2 + 3, cy - th / 2 + 3, tw - 6, th - 6, 13);
   ctx.clip();
-  const cell = 18;
-  for (let y = cy - th / 2; y < cy + th / 2; y += cell) {
-    for (let x = cx - tw / 2; x < cx + tw / 2; x += cell) {
-      const alt = (Math.floor(x / cell) + Math.floor(y / cell)) % 2 === 0;
-      if (!unlocked) {
-        ctx.fillStyle = alt ? "#57534e" : "#44403c";
-      } else {
-        ctx.fillStyle = alt ? "#fff8eb" : "#f97316";
-      }
-      ctx.fillRect(x, y, cell, cell);
-    }
+  // Separate warp and weft stripes create deeper red at each intersection.
+  const cell = 13;
+  ctx.fillStyle = unlocked ? "#ce343a85" : "#d4ccc22c";
+  for (let x = cx - 6; x < cx + tw / 2; x += cell * 2) {
+    ctx.fillRect(x, cy - th / 2, cell, th);
+    if (x > cx) ctx.fillRect(2 * cx - x - cell, cy - th / 2, cell, th);
   }
+  for (let y = cy - 45; y < cy + th / 2; y += cell * 2) {
+    ctx.fillRect(cx - tw / 2, y, tw, cell);
+  }
+  const fold = ctx.createLinearGradient(0, cy - 49, 0, cy + 49);
+  fold.addColorStop(0, "#ffffff55");
+  fold.addColorStop(0.17, "#ffffff00");
+  fold.addColorStop(0.85, "#450b2100");
+  fold.addColorStop(1, "#450b2199");
+  ctx.fillStyle = fold;
+  ctx.fillRect(cx - tw / 2, cy - th / 2, tw, th);
+
   // Soft cream center runner so plates & labels pop crisply
   ctx.fillStyle = unlocked ? "rgba(255, 250, 240, 0.86)" : "rgba(41, 37, 36, 0.78)";
   roundRect(ctx, cx - 72, cy - 30, 144, 60, 10);
@@ -651,17 +784,25 @@ function drawCarinderiaTable(ctx: CanvasRenderingContext2D, unlocked: boolean): 
 
   // Little condiment caddies (toyo & suka bottles) in top-right corner of unlocked tables
   if (unlocked) {
-    ctx.fillStyle = "#451a03";
-    ctx.strokeStyle = ANIME_INK;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(cx + 68, cy - 26, 6, 0, Math.PI * 2);
+    ctx.save();
+    ctx.translate(cx + 65, cy - 28);
+    ctx.fillStyle = "#562b30";
+    roundRect(ctx, -17, 0, 34, 12, 4);
     ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#fef3c7";
-    ctx.beginPath();
-    ctx.arc(cx + 55, cy - 26, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    for (const x of [-7, 7]) {
+      ctx.fillStyle = x > 0 ? "#602b27" : "#ffe7a3";
+      ctx.lineWidth = 1.8;
+      roundRect(ctx, x - 5, -8, 10, 17, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = x > 0 ? "#f44936" : "#4d9c94";
+      roundRect(ctx, x - 3.5, -13, 7, 5, 1.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#fff8e9";
+      ctx.fillRect(x - 3, -4, 2, 4);
+      ctx.fillRect(x - 4, 1, 8, 4);
+    }
+    ctx.restore();
   }
 }

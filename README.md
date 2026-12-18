@@ -2,6 +2,10 @@
 
 A browser-based 2D top-down Filipino carinderia time-management game. You play **Aling Nena** across five lunch services: seat the queue, cook eight dishes on five stations, chain combos into Fever, and hit the daily peso quota before three guests walk out.
 
+**Bayanihan** — Serve three perfect dishes, then tap the glowing parol to pause waiting guests’ patience for five seconds.
+
+Open `Manila Rush.code-workspace` for play and build tasks. The art galleries are at `/?preview=aling-nena`, `/?preview=npcs` and `/?preview=dishes`.
+
 Phaser 4 draws the kitchen. A typed bridge in `src/rive/RiveHudBridge.ts` is ready for a single `@rive-app/webgl2` HUD canvas (`public/assets/rive/hud.riv`). Until that file is added, the animated DOM HUD runs the menus, shop, and in-shift readout. Sound is a self-contained WebAudio loop and effects — no external audio files.
 
 - **Design:** [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md)

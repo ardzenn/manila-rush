@@ -1,3 +1,4 @@
+import "@fontsource/lilita-one/latin-400.css";
 import Phaser from "phaser";
 import { GameDirector } from "./game/director";
 import { KitchenScene } from "./scenes/KitchenScene";

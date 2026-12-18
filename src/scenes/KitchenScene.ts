@@ -1,3 +1,4 @@
+import { Bayanihan } from "./Bayanihan";
 import Phaser from "phaser";
 import { CUSTOMER_ARCHETYPES } from "../data/customers";
 import { getDayConfig } from "../data/days";
@@ -75,6 +76,7 @@ interface TableView {
   needsCleaning: boolean;
   occupant: CustomerRuntime | null;
   card: Phaser.GameObjects.Rectangle;
+  plates: Phaser.GameObjects.Container[];
   stains: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
   patience: Phaser.GameObjects.Rectangle;
@@ -127,6 +129,7 @@ export class KitchenScene extends Phaser.Scene {
   private hudAcc = 0;
   private steamAcc = 0;
   private sizzleAcc = 0;
+  private lantern?: Bayanihan;
   private feverOn = false;
   private selectedCustomerId: string | null = null;
   private drag: DragState | null = null;
@@ -155,6 +158,7 @@ export class KitchenScene extends Phaser.Scene {
     this.orderSystem = new OrderSystem(this.launch.day);
     this.timerSystem = new TimerSystem();
     this.timerSystem.configure(this.mods);
+    this.lantern = undefined;
     this.customers = [];
     this.actors.clear();
     this.stationViews.clear();
@@ -192,6 +196,7 @@ export class KitchenScene extends Phaser.Scene {
     this.createStations();
     this.createCounterAndTrash();
     this.createTables();
+    this.lantern = new Bayanihan(this, () => this.shareBayanihan());
     this.createQueueBooth();
     this.alingNena = new AlingNena(this, NENA_START.x, NENA_START.y);
     this.alingNena.setSpeedMultiplier(this.mods.walkSpeedMultiplier);
@@ -423,7 +428,7 @@ export class KitchenScene extends Phaser.Scene {
     g.beginPath();
     g.moveTo(18, 92);
     for (let x = 18; x <= GAME_WIDTH - 18; x += 40) {
-      const sag = Math.sin((x / GAME_WIDTH) * Math.PI) * 14 + Math.sin(phase + x * 0.015) * 2.5;
+      const sag = Math.sin((x / GAME_WIDTH) * Math.PI) * 5 + Math.sin(phase + x * 0.015) * 2.5;
       g.lineTo(x, 92 + sag);
     }
     g.strokePath();
@@ -432,7 +437,8 @@ export class KitchenScene extends Phaser.Scene {
     const colors = [0xef4444, 0xfacc15, 0x0ea5e9, 0xec4899, 0x22c55e, 0xf97316];
     let idx = 0;
     for (let x = 36; x <= GAME_WIDTH - 48; x += 48) {
-      const sag = Math.sin((x / GAME_WIDTH) * Math.PI) * 14 + Math.sin(phase + x * 0.015) * 2.5;
+      if (Math.abs(x - GAME_WIDTH / 2) < 224) continue;
+      const sag = Math.sin((x / GAME_WIDTH) * Math.PI) * 5 + Math.sin(phase + x * 0.015) * 2.5;
       const sway = Math.sin(phase * 1.4 + idx * 0.7) * 3.5;
       const y = 92 + sag;
       g.fillStyle(colors[idx % colors.length], 1);
@@ -654,6 +660,7 @@ export class KitchenScene extends Phaser.Scene {
         needsCleaning: false,
         occupant: null,
         card,
+        plates: [],
         stains,
         label,
         patience,
@@ -906,6 +913,25 @@ export class KitchenScene extends Phaser.Scene {
     for (const dishId of result.matchedDishes) this.alingNena.removeDish(dishId);
 
     if (result.matchedDishes.length > 0) {
+      const count = customer.order.items.length;
+      const spacing = count > 2 ? 44 : 56;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      for (const [index, id] of result.matchedDishes.entries()) {
+        const x = table.x + 10 + (table.plates.length - (count - 1) / 2) * spacing;
+        const y = table.y + 7;
+        const plate = makeDishGraphic(this, id, count > 2 ? 36 : 45, result.matchedQualities[index]);
+        this.add.existing(plate);
+        table.plates.push(plate);
+        plate.setDepth(9).setPosition(x, y);
+        if (!reduced) {
+          plate.setPosition(this.alingNena.x, this.alingNena.y - 20).setAngle(-12).setScale(0.55);
+          this.tweens.add({
+            targets: plate, x, y, angle: 0, scale: 1, delay: index * 90,
+            duration: 370, ease: "Back.easeOut"
+          });
+        }
+      }
+      this.lantern?.earn(table, result.matchedQualities.filter(q => q === "perfect").length);
       this.hooks?.audio.play("serve");
       this.burst(table.x, table.y, 0xfbbf24, 8);
       this.float(table.x, table.y - 56, result.matchedDishes.map((id) => dishShort(id)).join(" + "));
@@ -949,6 +975,30 @@ export class KitchenScene extends Phaser.Scene {
     }
   }
 
+  private shareBayanihan(): void {
+    if (!this.canAct() || !this.lantern) return;
+    if (!this.lantern.ready) {
+      this.hooks?.onToast("Serve 3 perfect dishes to light the parol.");
+      return;
+    }
+    const guests = this.customers.filter(c =>
+      c.phase === "queued" || c.phase === "order_ready" || c.phase === "waiting_food"
+    );
+    if (!guests.length) {
+      this.hooks?.onToast("Save the parol for guests who are waiting.");
+      return;
+    }
+    for (const guest of guests) {
+      this.timerSystem.pauseCustomerPatience(guest, guest.patiencePausedSec + 5);
+    }
+    this.lantern.release(guests.flatMap(c => {
+      const actor = this.actors.get(c.id);
+      return actor ? [actor.container] : [];
+    }));
+    this.hooks?.audio.play("serve", 1.4);
+    this.hooks?.onToast("Bayanihan! Waiting guests get 5 extra seconds.");
+  }
+
   private reassure(customer: CustomerRuntime): void {
     if (customer.phase !== "waiting_food") return;
     if (customer.reassured) {
@@ -969,6 +1019,14 @@ export class KitchenScene extends Phaser.Scene {
     this.float(table.x, table.y - 20, "Clean!");
     this.noteCombo(step, table.x, table.y - 42);
     this.emitHud();
+  }
+
+  private clearPlates(table: TableView): void {
+    for (const plate of table.plates) {
+      this.tweens.killTweensOf(plate);
+      plate.destroy();
+    }
+    table.plates.length = 0;
   }
 
   private payCustomer(customer: CustomerRuntime): void {
@@ -994,6 +1052,7 @@ export class KitchenScene extends Phaser.Scene {
     this.burst(x, y, 0xfbbf24, 10);
     this.hooks?.audio.play("cash");
     if (table) {
+      this.clearPlates(table);
       table.occupant = null;
       table.needsCleaning = true;
     }
@@ -1012,6 +1071,7 @@ export class KitchenScene extends Phaser.Scene {
     const actor = this.actors.get(customer.id);
     this.float(actor?.container.x ?? table?.x ?? QUEUE_X, (actor?.container.y ?? table?.y ?? 420) - 20, "Walk-out!", "#fecaca");
     if (table) {
+      this.clearPlates(table);
       table.occupant = null;
       table.needsCleaning = false;
     }

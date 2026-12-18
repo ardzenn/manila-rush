@@ -90,6 +90,31 @@ function roundRectPath(
   ctx.closePath();
 }
 
+// Local 128-unit paths keep small ingredient silhouettes crisp at HUD size.
+function paint(ctx: CanvasRenderingContext2D, path: string, color: string, outline = 0): void {
+  const shape = new Path2D(path);
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.fill(shape);
+  if (outline) {
+    ctx.lineJoin = "round";
+    ctx.lineWidth = outline;
+    ctx.strokeStyle = ANIME_INK;
+    ctx.stroke(shape);
+  }
+  ctx.restore();
+}
+
+function drawGreens(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  paint(ctx, "M-10 2 Q-4 -9 10 -3 Q6 8 -10 2Z", "#198348", 1.9);
+  paint(ctx, "M-9 1 Q-3 -8 9 -3 L-3 0Z", "#9eda3e");
+  paint(ctx, "M-11 3 Q-3 -1 6 -2 Q-2 0 -10 4Z", "#ffef89");
+  ctx.restore();
+}
+
 function drawSparkle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color = "#fffbeb"): void {
   ctx.save();
   ctx.translate(x, y);
@@ -135,6 +160,15 @@ function drawCeramicPlate(
   ctx.ellipse(cx, cy + 8, rx + 2, ry + 1, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  // Visible foot under the rim
+  ctx.fillStyle = "#bfa3a3";
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 5, rx - 3, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
   // Outer plate
   ctx.fillStyle = "#fffaf0";
   ctx.strokeStyle = ANIME_INK;
@@ -172,23 +206,31 @@ function drawRiceDome(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: 
   ctx.fillStyle = garlic ? "#fef3c7" : "#fffdf9";
   ctx.strokeStyle = ANIME_INK;
   ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, Math.PI, 0, false);
-  ctx.quadraticCurveTo(cx + r, cy + r * 0.42, cx, cy + r * 0.44);
-  ctx.quadraticCurveTo(cx - r, cy + r * 0.42, cx - r, cy);
-  ctx.closePath();
-  ctx.fill();
+  const dome = new Path2D();
+  dome.arc(cx, cy, r, Math.PI, 0);
+  dome.quadraticCurveTo(cx + r, cy + r * 0.42, cx, cy + r * 0.44);
+  dome.quadraticCurveTo(cx - r, cy + r * 0.42, cx - r, cy);
+  dome.closePath();
+  ctx.fill(dome);
 
-  // Cel shading underside
   ctx.save();
-  ctx.clip();
-  ctx.fillStyle = garlic ? "#f3d59b" : "#e7ded2";
+  ctx.clip(dome);
+  ctx.fillStyle = garlic ? "#e5ae62" : "#ccb8c1";
   ctx.beginPath();
-  ctx.ellipse(cx + 5, cy + r * 0.3, r, r * 0.72, -0.15, 0, Math.PI * 2);
+  ctx.ellipse(cx + 6, cy + r * 0.44, r, r * 0.63, -0.15, 0, Math.PI * 2);
   ctx.fill();
+  ctx.fillStyle = garlic ? "#ffdf98" : "#f2e2da";
+  ctx.beginPath();
+  ctx.ellipse(cx - 4, cy - 6, r, r * 0.77, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (const [x, y, tilt] of [[-14, -4, -1], [-7, 1, 0.6], [8, -11, 0.7], [12, -3, -0.5], [3, -6, 0.3], [-2, -15, -0.6]]) {
+    ctx.fillStyle = "#fffdfa";
+    ctx.beginPath();
+    ctx.ellipse(cx + x, cy + y, 3.2, 1.4, tilt, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
-
-  ctx.stroke();
+  ctx.stroke(dome);
 
   // Specular highlight
   ctx.fillStyle = "rgba(255,255,255,0.85)";
@@ -295,6 +337,7 @@ function drawTapsilog(ctx: CanvasRenderingContext2D): void {
     ctx.lineWidth = 2.6;
     roundRectPath(ctx, -s.w / 2, -s.h / 2, s.w, s.h, 5);
     ctx.fill();
+    ctx.stroke();
     // Cel glaze highlight
     ctx.fillStyle = "#9a3412";
     roundRectPath(ctx, -s.w / 2 + 3, -s.h / 2 + 2, s.w - 8, s.h * 0.48, 3);
@@ -303,10 +346,10 @@ function drawTapsilog(ctx: CanvasRenderingContext2D): void {
     ctx.beginPath();
     ctx.ellipse(-4, -2, 6, 1.8, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
     ctx.restore();
   }
 
+  drawGreens(ctx, 50, 85, -0.7);
   // Tomato & cucumber garnish
   ctx.fillStyle = "#ef4444";
   ctx.strokeStyle = ANIME_INK;
@@ -319,6 +362,8 @@ function drawTapsilog(ctx: CanvasRenderingContext2D): void {
   ctx.beginPath();
   ctx.ellipse(37, 85, 5, 2.5, -0.25, 0, Math.PI * 2);
   ctx.fill();
+
+  paint(ctx, "M32 87 Q36 80 42 84 L38 85 L36 89 L36 86Z", "#ffeb98");
 
   // Sunny-side-up itlog with crispy golden lace edge
   ctx.save();
@@ -405,12 +450,7 @@ function drawSagotGulaman(ctx: CanvasRenderingContext2D): void {
 
   // Tall frosted glass silhouette
   ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(39, 36);
-  ctx.lineTo(89, 36);
-  ctx.lineTo(83, 106);
-  ctx.quadraticCurveTo(64, 113, 45, 106);
-  ctx.closePath();
+  const glass = new Path2D("M39 36 H89 L83 106 Q64 113 45 106Z");
 
   // Amber arnibal syrup gradient
   const grad = ctx.createLinearGradient(0, 38, 0, 108);
@@ -418,11 +458,11 @@ function drawSagotGulaman(ctx: CanvasRenderingContext2D): void {
   grad.addColorStop(0.45, "#d97706");
   grad.addColorStop(1, "#78350f");
   ctx.fillStyle = grad;
-  ctx.fill();
+  ctx.fill(glass);
 
   // Clip interior for ice, sago & gulaman
   ctx.save();
-  ctx.clip();
+  ctx.clip(glass);
 
   // Cel right-side shadow inside glass
   ctx.fillStyle = "rgba(69, 26, 3, 0.34)";
@@ -480,6 +520,8 @@ function drawSagotGulaman(ctx: CanvasRenderingContext2D): void {
     ctx.fill();
   }
 
+  paint(ctx, "M82 44 L85 43 L81 94 L78 99Z", "#fff3b67a");
+  paint(ctx, "M51 48 L58 46 L51 53Z M66 47 L75 49 L66 51Z", "#fffbe7");
   // Crisp vertical anime glass highlight
   ctx.fillStyle = "rgba(255,255,255,0.48)";
   roundRectPath(ctx, 45, 42, 7, 58, 3);
@@ -490,7 +532,7 @@ function drawSagotGulaman(ctx: CanvasRenderingContext2D): void {
   // Glass outline & rim
   ctx.strokeStyle = ANIME_INK;
   ctx.lineWidth = 3.6;
-  ctx.stroke();
+  ctx.stroke(glass);
 
   ctx.fillStyle = "rgba(254, 243, 199, 0.72)";
   ctx.beginPath();
@@ -523,21 +565,12 @@ function drawPorkAdobo(ctx: CanvasRenderingContext2D): void {
     ctx.save();
     ctx.translate(ch.x, ch.y);
     ctx.rotate(ch.rot);
-    ctx.fillStyle = "#6c2c12";
-    ctx.strokeStyle = ANIME_INK;
-    ctx.lineWidth = 2.6;
-    roundRectPath(ctx, -ch.rx, -ch.ry, ch.rx * 2, ch.ry * 2, 6);
-    ctx.fill();
-    // Fat cap layer
-    ctx.fillStyle = "#d97706";
-    roundRectPath(ctx, -ch.rx + 2, -ch.ry + 2, ch.rx * 2 - 4, ch.ry * 0.72, 4);
-    ctx.fill();
-    // Gloss shine
-    ctx.fillStyle = "rgba(255, 248, 220, 0.85)";
-    ctx.beginPath();
-    ctx.ellipse(-3, -ch.ry * 0.4, 5, 2, -0.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    ctx.scale(ch.rx / 12, ch.ry / 9);
+    paint(ctx, "M-12 -4 L-6 -10 L9 -8 Q13 -8 12 3 L7 9 L-9 8Z", "#772613", 2.4);
+    paint(ctx, "M-11 -4 L-6 -9 L9 -7 L5 -2Z", "#ed842d");
+    paint(ctx, "M-10 -2 L5 0 L11 -5 L11 -2 L6 3 L-9 1Z", "#ffc169");
+    paint(ctx, "M-7 -5 L-4 -8 L3 -7 L-2 -5Z", "#fff4bd");
+    paint(ctx, "M6 4 L11 0 L11 3 L6 8Z", "#421928");
     ctx.restore();
   }
 
@@ -584,6 +617,9 @@ function drawLumpiangShanghai(ctx: CanvasRenderingContext2D): void {
   ctx.fill();
   ctx.stroke();
 
+  paint(ctx, "M22 81 L99 62 Q83 94 39 94Z", "#11704b");
+  paint(ctx, "M29 83 L41 94 L37 85 L54 95 L48 83 L70 94 L55 77Z", "#71be39");
+
   // Stacked golden crispy lumpia rolls
   const rolls = [
     { x: 56, y: 81, rot: -0.18 },
@@ -617,6 +653,8 @@ function drawLumpiangShanghai(ctx: CanvasRenderingContext2D): void {
     ctx.lineTo(12, 6);
     ctx.stroke();
 
+    paint(ctx, "M-23 1 L-9 5 L16 3 L14 6 H-18Z", "#ad410e");
+    paint(ctx, "M-22 -2 L-20 -4 L-18 -2Z M5 0 L8 2 L4 2Z M12 -5 L16 -4 L14 -2Z", "#fff09b");
     // Savory meat & carrot cut-end filling
     ctx.fillStyle = "#92400e";
     ctx.strokeStyle = ANIME_INK;
@@ -678,44 +716,29 @@ function drawPancitCanton(ctx: CanvasRenderingContext2D): void {
   ctx.ellipse(65, 73, 32, 14, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Expressive wavy anime noodle strands
-  const strands = [
-    [36, 62, 50, 50, 66, 56, 84, 52],
-    [34, 70, 52, 60, 70, 68, 90, 62],
-    [40, 78, 56, 69, 74, 77, 88, 72],
-    [46, 55, 60, 46, 74, 51, 86, 58],
-  ];
-  for (const [x1, y1, cx1, cy1, cx2, cy2, x2, y2] of strands) {
-    ctx.strokeStyle = "#92400e";
-    ctx.lineWidth = 5;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.bezierCurveTo(cx1, cy1, cx2, cy2, x2, y2);
-    ctx.stroke();
-
-    ctx.strokeStyle = "#fcd34d";
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1 - 0.5);
-    ctx.bezierCurveTo(cx1, cy1 - 0.5, cx2, cy2 - 0.5, x2, y2 - 0.5);
-    ctx.stroke();
+  // Intertwined loops catch the light on their upper edges.
+  ctx.lineCap = "round";
+  for (const strand of [
+    "M31 63 C26 54 55 43 61 49 S86 44 93 60",
+    "M29 67 C30 47 59 70 68 55 S103 71 92 75",
+    "M32 70 C45 78 75 49 83 59 S93 80 79 82",
+    "M39 77 C41 59 75 82 90 66",
+    "M39 80 C62 94 63 67 84 79",
+    "M48 84 Q81 93 88 73",
+    "M35 64 C53 46 53 76 69 63 S89 59 92 65",
+  ]) {
+    const loop = new Path2D(strand);
+    ctx.strokeStyle = "#8d3810";
+    ctx.lineWidth = 6;
+    ctx.stroke(loop);
+    ctx.strokeStyle = "#ffd452";
+    ctx.lineWidth = 3;
+    ctx.stroke(loop);
   }
-
-  // Bok choy / snow peas & carrot ribbons
-  ctx.fillStyle = "#16a34a";
-  ctx.strokeStyle = ANIME_INK;
-  ctx.lineWidth = 2;
-  for (const [vx, vy, rot] of [[48, 58, -0.4], [76, 68, 0.3], [58, 74, -0.2]] as const) {
-    ctx.save();
-    ctx.translate(vx, vy);
-    ctx.rotate(rot);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 8, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
+  paint(ctx, "M33 65 L47 71 L43 76 L31 68Z M69 73 L82 78 L79 82 L68 77Z M78 55 L91 52 L92 56 L78 59Z", "#f65b1a", 1.4);
+  drawGreens(ctx, 44, 58, -0.4);
+  drawGreens(ctx, 80, 65, 0.5);
+  drawGreens(ctx, 56, 77, -0.2);
 
   // Curled pink-orange shrimp on top
   ctx.save();
@@ -768,9 +791,10 @@ function drawSinigang(ctx: CanvasRenderingContext2D): void {
   // Shadow
   ctx.fillStyle = "rgba(35, 24, 21, 0.25)";
   ctx.beginPath();
-  ctx.ellipse(64, 106, 42, 12, 0, 0, Math.PI * 2);
+  ctx.ellipse(64, 99, 36, 10, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  paint(ctx, "M44 90 H84 L81 98 Q64 103 47 98Z", "#793023", 3);
   // Deep earthenware/ceramic soup bowl
   ctx.fillStyle = "#c2410c";
   ctx.strokeStyle = ANIME_INK;
@@ -791,6 +815,7 @@ function drawSinigang(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
   ctx.stroke();
 
+  paint(ctx, "M23 70 Q62 97 105 70 Q66 104 23 70Z", "#ffca62");
   // Bowl rim
   ctx.fillStyle = "#fff7ed";
   ctx.beginPath();
@@ -828,17 +853,10 @@ function drawSinigang(ctx: CanvasRenderingContext2D): void {
   }
 
   // Kangkong leaves & okra
-  ctx.fillStyle = "#16a34a";
-  for (const [kx, ky, rot] of [[38, 55, -0.3], [72, 62, 0.35], [58, 49, 0.1]] as const) {
-    ctx.save();
-    ctx.translate(kx, ky);
-    ctx.rotate(rot);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 11, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
+  drawGreens(ctx, 36, 54, -0.55);
+  drawGreens(ctx, 73, 64, 0.6);
+  drawGreens(ctx, 55, 46, 0.16);
+  paint(ctx, "M41 54 L55 53 L54 56 L43 57Z M65 50 L77 48 L76 52 L66 53Z", "#ffc184");
 
   // Bright red tomato wedge
   ctx.fillStyle = "#ef4444";
@@ -883,6 +901,10 @@ function drawPorkBbq(ctx: CanvasRenderingContext2D): void {
   ctx.lineTo(106, 72);
   ctx.stroke();
 
+  paint(ctx, "M17 80 L111 71 Q95 105 49 100 Q25 95 17 80Z", "#0b6647");
+  for (let x = 32; x <= 87; x += 11) {
+    paint(ctx, `M${x} 78 l14 18 l-17 -15Z`, "#8ec84c");
+  }
   // Two glossy glazed BBQ skewers
   for (const offset of [-13, 11]) {
     ctx.save();
@@ -901,6 +923,11 @@ function drawPorkBbq(ctx: CanvasRenderingContext2D): void {
     const xs = [-24, -10, 4, 18];
     for (let i = 0; i < xs.length; i += 1) {
       const mx = xs[i];
+      ctx.save();
+      ctx.translate(mx, 0);
+      ctx.rotate(i % 2 ? 0.13 : -0.15);
+      ctx.scale(1, i === 1 ? 1.2 : 1);
+      ctx.translate(-mx, 0);
       const grad = ctx.createLinearGradient(0, -10, 0, 10);
       grad.addColorStop(0, i === 3 ? "#fbbf24" : "#dc2626");
       grad.addColorStop(0.55, "#991b1b");
@@ -925,6 +952,7 @@ function drawPorkBbq(ctx: CanvasRenderingContext2D): void {
       ctx.beginPath();
       ctx.ellipse(mx - 2, -4.5, 4, 1.8, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -1002,12 +1030,7 @@ function drawHaloHalo(ctx: CanvasRenderingContext2D): void {
 
   // Tall flared sundae glass
   ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(35, 48);
-  ctx.lineTo(93, 48);
-  ctx.bezierCurveTo(91, 86, 80, 102, 64, 102);
-  ctx.bezierCurveTo(48, 102, 37, 86, 35, 48);
-  ctx.closePath();
+  const glass = new Path2D("M35 48 H93 C91 86 80 102 64 102 C48 102 37 86 35 48Z");
 
   const glassGrad = ctx.createLinearGradient(0, 48, 0, 102);
   glassGrad.addColorStop(0, "#fdf4ff");
@@ -1015,11 +1038,11 @@ function drawHaloHalo(ctx: CanvasRenderingContext2D): void {
   glassGrad.addColorStop(0.7, "#fbbf24");
   glassGrad.addColorStop(1, "#e11d48");
   ctx.fillStyle = glassGrad;
-  ctx.fill();
+  ctx.fill(glass);
 
   // Colorful halo-halo layers clipped to glass
   ctx.save();
-  ctx.clip();
+  ctx.clip(glass);
   // Sweet beans & kaong
   const bits = [
     [47, 88, "#be123c"], [58, 92, "#92400e"], [70, 90, "#15803d"], [78, 84, "#be123c"],
@@ -1040,7 +1063,7 @@ function drawHaloHalo(ctx: CanvasRenderingContext2D): void {
 
   ctx.strokeStyle = ANIME_INK;
   ctx.lineWidth = 3.4;
-  ctx.stroke();
+  ctx.stroke(glass);
   ctx.restore();
 
   // Shaved ice snow mountain
@@ -1055,6 +1078,9 @@ function drawHaloHalo(ctx: CanvasRenderingContext2D): void {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+
+  paint(ctx, "M37 49 Q45 44 52 47 T67 45 T89 46 L91 49 Q64 55 37 49Z", "#7dcde5");
+  paint(ctx, "M46 34 Q49 39 47 44 Q51 47 53 41 T57 43 Q59 49 62 42 L66 35Z", "#aa57d4");
 
   // Vibrant purple ube halaya scoop on peak
   ctx.fillStyle = "#9333ea";
@@ -1078,6 +1104,7 @@ function drawHaloHalo(ctx: CanvasRenderingContext2D): void {
   ctx.lineWidth = 2.4;
   roundRectPath(ctx, -11, -6, 22, 12, 4);
   ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = "#b45309";
   roundRectPath(ctx, -11, -6, 22, 4, 3);
   ctx.fill();
@@ -1137,21 +1164,25 @@ function drawMeltedHaloHalo(ctx: CanvasRenderingContext2D): void {
 
 function applyOvercookedOverlay(ctx: CanvasRenderingContext2D): void {
   ctx.save();
+  ctx.globalCompositeOperation = "source-atop";
   ctx.fillStyle = "rgba(154, 52, 18, 0.28)";
   ctx.beginPath();
   ctx.arc(64, 68, 48, 0, Math.PI * 2);
   ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
   drawSteam(ctx, 64, 34, "rgba(120, 80, 60, 0.72)");
   ctx.restore();
 }
 
 function applyBurntOverlay(ctx: CanvasRenderingContext2D): void {
   ctx.save();
+  ctx.globalCompositeOperation = "source-atop";
   ctx.fillStyle = "rgba(28, 25, 23, 0.74)";
   ctx.beginPath();
   ctx.ellipse(64, 72, 46, 32, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  ctx.globalCompositeOperation = "source-over";
   // Cartoon anime purple-charcoal smoke puffs
   const puffs = [
     [48, 46, 13],

@@ -18,6 +18,8 @@ export class CustomerActor {
   private readonly heartText: Phaser.GameObjects.Text;
   private readonly bar: Phaser.GameObjects.Rectangle;
   private mood: NpcMood | "" = "";
+  private breath = 0;
+  private reactionTime = 0;
 
   constructor(scene: Phaser.Scene, archetypeId: CustomerArchetypeId) {
     this.archetypeId = archetypeId;
@@ -31,7 +33,9 @@ export class CustomerActor {
       .setStrokeStyle(3.5, 0xfacc15)
       .setVisible(false);
 
-    this.sprite = scene.add.image(0, -4, initKey).setDisplaySize(76, 88);
+    this.sprite = scene.add.image(0, 33, initKey)
+      .setOrigin(0.5, 0.92)
+      .setDisplaySize(76, 88);
 
     const barFrame = scene.add
       .rectangle(0, 38, 46, 8, 0x231815)
@@ -69,6 +73,11 @@ export class CustomerActor {
   sync(customer: CustomerRuntime, selected: boolean): void {
     const nextMood = this.moodFor(customer);
     if (nextMood !== this.mood) {
+      if (!this.mood) {
+        // Stagger arrivals without consuming the gameplay random stream.
+        this.breath = (Number(customer.id.split("-").at(-1)) || 0) * 2.4;
+      }
+      this.reactionTime = 0;
       this.mood = nextMood;
       const key = npcTextureKey(this.archetypeId, nextMood);
       if (this.sprite.scene.textures.exists(key)) {
@@ -76,6 +85,7 @@ export class CustomerActor {
       }
     }
 
+    this.animateBody(customer, selected);
     this.heartText.setText(customer.hearts > 0 ? "♥".repeat(customer.hearts) : "!");
     this.heartText.setColor(customer.hearts <= 1 ? "#ef4444" : "#fb7185");
     const pct = customer.maxPatienceSec <= 0 ? 0 : customer.patienceSec / customer.maxPatienceSec;
@@ -86,6 +96,20 @@ export class CustomerActor {
     );
     this.container.setAlpha(customer.phase === "walked_out" ? 0.35 : 1);
     this.selectRing.setVisible(selected);
+  }
+
+  private animateBody(customer: CustomerRuntime, selected: boolean): void {
+    const dt = Math.min(this.sprite.scene.game.loop.delta / 1000, 0.1);
+    this.breath += dt * (this.mood === "stressed" ? 3.6 : 2.3);
+    this.reactionTime = Math.min(0.32, this.reactionTime + dt);
+    const beat = Math.sin(Math.PI * this.reactionTime / 0.32);
+    const nod = this.mood === "eating" ? Math.pow(Math.max(0, Math.sin(customer.eatRemainingSec * 6)), 3) : 0;
+    const upset = this.mood === "angry" || this.mood === "stressed";
+    const lift = Math.sin(this.breath) * 0.7 + beat * (upset ? -2 : 2) - nod * 2.5;
+    // Only animate the illustration. Hit targets, patience bars and hearts stay fixed.
+    this.sprite.setDisplaySize(76 - lift * 0.28, 88 + lift);
+    this.sprite.setAngle((upset ? -2 : 1) * beat + nod * 1.5);
+    if (selected) this.selectRing.setScale(1 + Math.sin(this.breath * 2) * 0.04);
   }
 
   destroy(): void {

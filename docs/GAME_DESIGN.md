@@ -69,6 +69,7 @@ Batch stations (**Rice Cooker** and **Kaldero**) reward foresight before the lun
 
 ## 6. Scoring, Combos & Fail States
 
+- **Bayanihan** — Each perfect dish served lights one of three dots on the parol. Tap the charged lantern to pause patience for five seconds for all current guests in line, ready to order or waiting for food. Charges reset each shift.
 - **Action Chaining Combos:** 2x = +₱15, 3x = +₱35, 4x = +₱60, **5x+ Fever** = +₱100 + 5s global patience freeze.
 - **Sabay Serve Bonus (+₱25):** Deliver all items of a multi-dish order in one two-handed trip.
 - **Fail States:** Total Pesos below 1★ quota at closing bell, OR **3 Strikes** (3 angry walk-outs immediately close the carinderia early).
