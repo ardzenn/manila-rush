@@ -84,6 +84,7 @@ function bloom(s: Stamp, x: number, y: number, z: number, r: number) {
 
 export function createActor(kind: string) {
   if (kind === "vendor") return createVendor();
+  const thief = kind === "thief";
   const chef = kind === "nena";
   const student = kind === "estudyante";
   const driver = kind === "jeepney_driver";
@@ -91,7 +92,7 @@ export function createActor(kind: string) {
   const tourist = kind === "balikbayan";
   const suit = kind === "office_worker";
   const skin = driver ? 0xb45f3b : tourist ? 0xcc7842 : student ? 0xf3ac74 : elder ? 0xef9b68 : 0xdb804c;
-  const shirt = chef
+  const shirt = thief ? 0x291f38 : chef
     ? white
     : student
       ? 0xf5f3e6
@@ -133,6 +134,11 @@ export function createActor(kind: string) {
       }
     }
     if (suit || tourist || elder) s("box", tourist ? gold : ink, 0, 0.029, 0.24, 0.069, 0.018, 0.018);
+    if (thief) {
+      s("ball",0x221b2f,0,.19,-.02,.585,.33,.53);
+      s("tube",0x46345a,0,.139,0,.578,.085,.523);
+      s("round",0x1a182c,0,-.114,.156,.447,.188,.2);
+    }
     // The smile wraps around the lower plane of the jaw.
     s("ball", 0x6c1a27, 0, -0.122, 0.207, 0.132, 0.036, 0.023, 0.075);
     s("ball", white, 0, -0.115, 0.215, 0.111, 0.018, 0.013, 0.075);

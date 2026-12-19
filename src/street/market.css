@@ -60,3 +60,46 @@
 }
 #merienda .ticket.picked{background:var(--yellow)}
 #merienda.paused:after{content:'Paused';position:absolute;inset:30% 0;display:grid;place-items:center;background:#09222ee0;font:3em 'Lilita One',sans-serif;z-index:3}
+#merienda #speech,#merienda #danger,#merienda #news{position:absolute;z-index:3}
+#merienda #speech{left:48%;top:21%;transform:translateX(-100%);color:var(--ink);background:#fff9e9;padding:.7em 1em;border-radius:15px 15px 0 15px;box-shadow:0 3px 0 #10293288;pointer-events:none}
+#speech:after{content:"";position:absolute;right:-.9em;bottom:0;border-left:1em solid #fff9e9;border-top:1em solid transparent}
+#speech strong{display:block;font:1.38em 'Lilita One',sans-serif;margin:.12em 0 .24em}
+#speech b,#served{font-size:.82em;letter-spacing:.03em}
+#speech div{height:.36em;background:#d5c9b0;border-radius:8px;overflow:hidden}
+#speech i,#danger i{display:block;height:100%;background:#158365}
+#merienda aside{top:13%;width:12em;padding:.85em 1em}
+#merienda #totals{font-size:1.05em;padding:.5em 0;gap:.5em}
+#merienda #danger{right:3%;top:20%;flex-direction:column;gap:.5em;color:white;background:#942923;border:2px solid #fff1cf;box-shadow:0 4px 0 #511a17;overflow:hidden;padding:1em}
+#danger span{display:block;color:#ffda55;font:1.6em 'Lilita One',sans-serif}
+#merienda #danger i{position:absolute;bottom:0;left:0;background:var(--yellow);height:.4em}
+#merienda #news{top:13%;right:3%;background:#122f35;padding:.65em 1em;border-radius:8px;color:var(--yellow);pointer-events:none}
+#merienda #copy{max-width:46vw}
+#merienda h1{font-size:clamp(20px,2.6vw,48px)}
+#merienda footer{bottom:2%;border-radius:12px;background:#0e242fed;padding:.7em 1em;}
+#merienda #sauce{width:34vw;padding:.3em .55em}
+#merienda #sauce p{font-size:.96em}
+#merienda #track{margin-top:.4em;height:.9em}
+#merienda.paused:after{z-index:5}
+@media(max-width:900px) and (orientation:landscape){
+ #merienda aside{width:11.8em;top:16%}
+ #merienda #speech{font-size:10px;left:46%}
+ #merienda footer{padding:.5em .8em}
+ #merienda #copy{max-width:32vw}
+ #merienda #sauce{width:31vw}
+ #merienda .cta{font-size:1.25em;padding:.7em}
+}
+@media(orientation:portrait){
+ #merienda #copy{max-width:100%}
+ #merienda #sauce{width:90%}
+ #merienda aside{top:15%;font-size:11px}
+ #merienda #speech{left:46%;top:32%;font-size:clamp(9px,2.6vw,15px)}
+ #merienda #danger,#merienda #news{top:16%;max-width:54%;white-space:normal;font-size:.9em}
+ #merienda footer{bottom:2%;gap:.7em;padding:1.2em}
+}
+#merienda #speech{left:44%;top:17%}
+#merienda #danger {top:12%;right:3%}
+#merienda #prices .ticket{translate:-50% -58%}
+@media(orientation:portrait){
+  #merienda #speech{left:44%;top:32%}
+  #merienda #danger{top:16%}
+}

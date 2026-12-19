@@ -3,7 +3,8 @@ import { createMarket } from "./market";
 import { createCart } from "./cart";
 import { createTray, createStick } from "./merienda";
 import { createCondiments } from "./condiments";
-import { createActor } from "./cast";
+import {createBench,createLine} from "./service";
+import {Shift,hazards} from "./shift";
 import { createJeepney } from "./jeepney";
 import { AudioSystem } from "../systems/AudioSystem";
 import "./market.css";
@@ -11,12 +12,11 @@ import "./market.css";
 const foods = ["Fish balls","Kwek-kwek","Isaw"];
 const prices = [10,20,15];
 const sauces = ["Suka","Tamis","Sili"];
-const actors = ["office_worker","estudyante","balikbayan","jeepney_driver","tita_lola"];
 const lanes = [-1.51,0,1.51];
 const districts = ["Quiapo", "Binondo", "Ermita", "Sampaloc", "Intramuros"];
 const dayKey = "manila-rush-street-day";
 const storeKey = "manila-rush-merienda-best";
-type Phase = "intro"|"choose"|"dip"|"serve"|"over";
+type Phase = "intro"|"choose"|"cook"|"dip"|"plate"|"serve"|"over";
 
 export async function startStall(){
   await document.fonts.load('24px "Lilita One"');
@@ -36,19 +36,15 @@ export async function startStall(){
   const rim=new T.DirectionalLight(0xc1ebff,1.4);
   rim.position.set(4,4,-6);
   scene.add(sun,rim,new T.HemisphereLight(0xfff9ef,0xf0aa90,1.24));
-  const cart=createCart(), market=createMarket(), vendor=createActor("vendor");
-  vendor.root.position.set(.27,0,-.88);vendor.root.scale.setScalar(1.32);
-  scene.add(cart,market,vendor.root,createCondiments());
+  const cart=createCart(), market=createMarket();
+  // The vendor sees the stainless work surface, not the sign on the public side.
+  cart.rotation.y=Math.PI;
+  const queue=createLine(scene), bench=createBench(scene);
+  scene.add(cart,market,createCondiments());
   const jeep=createJeepney();
   jeep.position.set(-4,0,-5.4);
   scene.add(jeep);
   jeep.scale.setScalar(.9);
-  const crowd=actors.map((kind,i)=>{
-    const a=createActor(kind);
-    a.root.position.set(i*2.5-5,0,-2.4-i%2*.45);
-    a.root.rotation.y=i%2?-1.38:1.35;
-    scene.add(a.root);return a;
-  });
   const trays=lanes.map((x,i)=>{
     const tray=createTray(i);
     tray.position.set(x,1.01,.05); scene.add(tray);
@@ -69,7 +65,7 @@ export async function startStall(){
     const m=new T.Mesh(new T.PlaneGeometry(w,h),mat);m.rotation.x=-Math.PI/2;m.position.y=y;root.add(m);
   }
   trays.forEach(t=>shadow(t,2,1.4,-.006));
-  crowd.forEach(a=>shadow(a.root,1.8,1,.012));shadow(jeep,7,3,.018);
+  queue.line.forEach(a=>shadow(a.root,1.8,1,.012));shadow(jeep,7,3,.018);
 
   shadow(cart,9,3.2,.018);
   const vaporCanvas=document.createElement("canvas");
@@ -98,7 +94,10 @@ export async function startStall(){
     <header><div class="logotype">MANILA <span>RUSH</span></div>
       <nav><button id="mute">Sound on</button><button id="hold" hidden>Pause</button></nav>
     </header>
-    <aside hidden><b id="receipt"></b><h2></h2><div id="sawsawan"></div><div id="totals"><span id="earnings"></span><span id="left"></span></div></aside>
+    <aside hidden><b id="receipt"></b><div id="totals"><span id="earnings"></span><span id="left"></span></div><div id="served"></div></aside>
+    <div id="speech" aria-live="polite"><b></b><strong></strong><div><i></i></div></div>
+    <button id="danger" hidden><b></b><span></span><i></i></button>
+    <output id="news" hidden></output>
     <div id="prices"></div>
     <footer><div id="copy"><h1></h1><p id="prompt"></p></div>
     <div id="sauce" hidden><p></p><div id="track"><div id="zone"></div><div id="needle"></div></div></div>
@@ -107,15 +106,17 @@ export async function startStall(){
   const get=(q:string)=>app.querySelector<HTMLElement>(q)!;
   const stage=get("#merienda"), cta=get(".cta"), meter=get("#sauce"), pause=get("#hold");
   stage.prepend(canvas);
-  let phase:Phase="intro", paused=false, count=0, food=1, sauce=1, pesos=0, best=0;
-  let left=60, time=0, cookStart=0, servedAt=0, perfect=false, speed=1;
+  const speech=get("#speech"), danger=get("#danger"), news=get("#news");
+  let phase:Phase="intro", paused=false, food=1, sauce=1, best=0;
+  let time=0,cookStart=0,servedAt=0,speed=1,lockedUntil=0,noticeUntil=0;
+  let cooked=false;
   let day=1;
   try {
     const saved=Number(localStorage.getItem(dayKey));
     if(Number.isSafeInteger(saved) && saved>0)day=saved;
   } catch { /* Play without storage. */ }
   const district=()=>districts[(day-1)%districts.length];
-  const quota=()=>Math.min(180,60+10*(day-1));
+  let shift=new Shift(day);
   let shownNeedle=0, last=performance.now(), zone=.5;
   try {best=Number(localStorage.getItem(storeKey))||0;}catch{ /* Local storage optional */ }
   const buttons=foods.map((name,i)=>{
@@ -128,55 +129,86 @@ export async function startStall(){
   const copy=(heading:string,prompt:string)=>{
     get("h1").textContent=heading;get("#prompt").textContent=prompt;
   };
+  function notify(text:string){
+    news.hidden=false;news.textContent=text;noticeUntil=time+2.1;
+  }
   function intro(){
-    copy("Merienda sa Maynila", "Day "+day+" · "+district()+" · Earn ₱"+quota()+" in 60s"+(best?" · Best ₱"+best:""));
-    cta.textContent="Start shift";
+    copy("Your cart, your shift", "Day "+day+" · "+district()+" · Earn ₱"+shift.quota+" in 60s"+(best?" · Best ₱"+best:""));
+    cta.textContent="Open stall";
+    get("#speech b").textContent=queue.line[0].name.toUpperCase()+" · FIRST IN LINE";
+    get("#speech strong").textContent="Pabili po!";
   }
   function ticket(){
-    get("#receipt").textContent="DAY "+day+" · #"+String(count+1).padStart(2,"0");
-    get("h2").textContent=foods[food];
-    get("#sawsawan").textContent="With "+sauces[sauce].toLowerCase();
-    get("#earnings").textContent="₱"+pesos+"/"+quota();
-    get("#left").textContent=Math.ceil(left)+"s";
+    get("#receipt").textContent=district().toUpperCase()+" · DAY "+day;
+    get("#earnings").textContent="₱"+shift.sales+" / "+shift.quota;
+    get("#left").textContent=Math.ceil(shift.left)+"s";
+    get("#served").textContent=shift.served+" served · "+shift.lost+" left";
   }
   function next(){
+    if(phase!=="intro"&&phase!=="over"){
+      queue.advance();shift.advance();
+    }
     phase="choose"; cta.hidden=true; meter.hidden=true;
-    food=count===0?day%3:(food+1+Math.floor(Math.random()*2))%3;
-    sauce=count===0?(day+Math.floor(day/3))%3:Math.floor(Math.random()*3);
-    zone=[.24,.5,.76][sauce]; speed=Math.min(1.65,1+.045*count+.03*(day-1));
+    food=shift.order===0?day%3:(food+1+Math.floor(Math.random()*2))%3;
+    sauce=shift.order===0?(day+Math.floor(day/3))%3:Math.floor(Math.random()*3);
+    speed=Math.min(1.65,1+.045*shift.served+.03*(day-1));
     sticks.forEach(s=>s.visible=false);
     buttons.forEach(b=>b.classList.remove("picked"));
-    ticket();copy("Ano’ng sa ’yo?","Tap the tray for the order on the ticket.");
+    speech.hidden=false;
+    get("#speech b").textContent=queue.line[0].name.toUpperCase()+" · "+(queue.line.length-1)+" WAITING";
+    get("#speech strong").textContent=foods[food]+", "+sauces[sauce].toLowerCase()+" po!";
+    ticket();copy("Cook the order","Tap the requested tray or press 1, 2 or 3.");
   }
   function begin(){
-    audio.startMusic(); audio.play("order");left=60;pesos=0;count=0;
-    pause.hidden=false;get("aside").hidden=false;next();last=performance.now();
+    audio.startMusic();audio.play("order");shift=new Shift(day);queue.reset();
+    pause.hidden=false;news.hidden=true;lockedUntil=0;get("aside").hidden=false;next();last=performance.now();
+  }
+  function timing(verb:string){
+    meter.hidden=false;cta.hidden=false;cta.textContent=verb;
+    get("#zone").style.left=(zone-.135)*100+"%";get("#needle").style.left="0%";shownNeedle=0;
+    cookStart=time;
   }
   function pick(i:number){
-    if(phase==="intro")begin();
-    if(paused || phase!=="choose")return;
+    if(paused||phase!=="choose")return;
     if(i!==food){
-      audio.play("click",.6);
-      copy("Check the ticket","They asked for "+foods[food]+" with "+sauces[sauce].toLowerCase()+".");return;
+      audio.play("click",.6);notify(queue.line[0].name+" asked for "+foods[food]);return;
     }
-    audio.play("sizzle");phase="dip";cookStart=time;buttons[i].classList.add("picked");
-    meter.hidden=false;cta.hidden=false;cta.textContent="Dip!";
-    get("#zone").style.left=(zone-.135)*100+"%";get("#needle").style.left="0%";shownNeedle=0;
-    get("#sauce p").textContent=sauces[sauce]+" · Dip in the green for +₱10";
-    copy("Sawsawan","Tap Dip! or press Space");
-    sticks[i].visible=true;
+    audio.play("sizzle");phase="cook";buttons[i].classList.add("picked");sticks[i].visible=true;
+    zone=[.4,.55,.68][i];timing("Lift");
+    get("#sauce p").textContent="Lift in green for a perfect cook";
+    copy(food===2?"Grill the isaw":"Fry the skewer","Tap Lift or press Space");
   }
-  function dip(){
-    if(paused || phase!=="dip" || time-cookStart<.25)return;
-    perfect=Math.abs(shownNeedle-zone)<=.135;
-    const amount=prices[food]+(perfect?10:0);
-    pesos+=amount;count++;servedAt=time;phase="serve";cta.hidden=true;meter.hidden=true;
-    get("#earnings").textContent="₱"+pesos+"/"+quota();
-    if(pesos>best){
-      best=pesos;try{localStorage.setItem(storeKey,String(best));}catch{/* No persistence */}
+  function action(){
+    if(paused)return;
+    if(phase==="intro"||phase==="over"){begin();return;}
+    if(time-cookStart<.16)return;
+    const hit=Math.abs(shownNeedle-zone)<=.135;
+    if(phase==="cook"){
+      cooked=hit;phase="dip";zone=[.24,.5,.76][sauce];timing("Dip");
+      audio.play(hit?"ding":"click");
+      get("#sauce p").textContent=sauces[sauce]+" · Dip in green";
+      copy(hit?"Golden!":"Ready to dip",hit?"Time the dip for +₱10":"Tap Dip or press Space");
+    }else if(phase==="dip"){
+      cooked=cooked&&hit;
+      phase="plate";servedAt=time;meter.hidden=true;cta.hidden=true;
+      cta.textContent="Serve "+queue.line[0].name;
+      audio.play("clean");
+      copy("Order up!","Tap the customer or press Serve.");
+    }else if(phase==="plate" && time-servedAt>=.7){
+      const perfect=cooked;
+      const amount=shift.sell(prices[food],perfect);
+      servedAt=time;phase="serve";cta.hidden=true;meter.hidden=true;ticket();
+      get("#speech strong").textContent=perfect?"Ang sarap!":"Salamat!";
+      audio.play(perfect?"combo":"cash");
+      copy("Sold · +₱"+amount,shift.streak>=3?"Perfect streak · extra ₱5":perfect?"Perfect cook and dip!":"Handing over the skewer");
     }
-    audio.play(perfect?"combo":"cash");copy(perfect?"Sakto! +₱"+amount:"Salamat! +₱"+amount,perfect?"Perfect dip":"Served");
   }
+  function respond(){
+    if(paused||!shift.incident||danger.hidden)return;
+    if(shift.incident==="thief")lockedUntil=time+3;
+    notify(shift.resolve(true)!);danger.hidden=true;audio.play("ding");
+  }
+  danger.onclick=respond;
   function hold(){
     if(phase==="intro"||phase==="over")return;
     paused=!paused;pause.textContent=paused?"Resume":"Pause";
@@ -184,18 +216,25 @@ export async function startStall(){
     stage.classList.toggle("paused",paused);
   }
   pause.onclick=hold;
-  cta.onclick=()=>{if(phase==="intro"||phase==="over")begin();else dip();};
+  cta.onclick=action;
   get("#mute").onclick=()=>get("#mute").textContent=audio.toggleMuted()?"Muted":"Sound on";
   document.addEventListener("visibilitychange",()=>{if(document.hidden && !paused)hold();});
   window.addEventListener("keydown",e=>{
     if(e.repeat)return;
     if(e.key==="Escape")hold();
-    if(e.code==="Space" && phase==="dip"){e.preventDefault();dip();}
+    if(e.code==="Space"){e.preventDefault();action();}
+    if(e.code==="KeyF")respond();
     if(/^[123]$/.test(e.key))pick(Number(e.key)-1);
   });
   const ray=new T.Raycaster();
   canvas.onpointerdown=e=>{
     ray.setFromCamera(new T.Vector2(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight),camera);
+    if(shift.incident==="thief" && ray.intersectObjects([bench.cash,bench.thief.root],true).length){
+      respond();return;
+    }
+    if(phase==="plate" && ray.intersectObjects([queue.line[0].root,bench.plate],true).length){
+      action();return;
+    }
     const hit=ray.intersectObjects(trays,true)[0];if(!hit)return;
     let o=hit.object;while(o.parent && o.parent!==scene)o=o.parent;
     const i=trays.indexOf(o as T.Group);if(i>=0)pick(i);
@@ -203,7 +242,7 @@ export async function startStall(){
   function resize(){
     const w=stage.clientWidth,h=stage.clientHeight;
     camera.aspect=w/h;camera.fov=Math.max(37,2*Math.atan(.57/camera.aspect)*180/Math.PI);
-    camera.position.set(0,2.86,5.32);camera.lookAt(0,1.31,0);
+    camera.position.set(0,3.55,5.05);camera.lookAt(0,1.28,0);
     camera.updateProjectionMatrix();camera.updateMatrixWorld();
     renderer.setPixelRatio(Math.min(devicePixelRatio,2,(low?880:2100)/w));
     renderer.setSize(w,h,false);
@@ -214,57 +253,86 @@ export async function startStall(){
   }
   window.addEventListener("resize",resize);
   resize();intro();
-  function placeStick(u:number){
-    const stick=sticks[food];
+  function placeStick(){
+    const stick=sticks[food],p=stick.position;
     const [x,z]=jars[sauce];
-    const travel=T.MathUtils.smoothstep(u,0,.42);
-    const handoff=T.MathUtils.smoothstep(u,.61,1);
-    const dunk=T.MathUtils.smoothstep(u,.38,.53)-T.MathUtils.smoothstep(u,.53,.68);
-    stick.position.set(T.MathUtils.lerp(lanes[food],x,travel)-handoff*.86,
-      1.87+.28*Math.sin(travel*Math.PI)-.33*dunk-.45*handoff,
-      T.MathUtils.lerp(.28,z,travel)+handoff*2.4);
-    stick.rotation.set(.55-2.11*travel+2.38*handoff,-.2*(1-travel),.04);
+    const u=T.MathUtils.smoothstep(time-cookStart,0,.5);
+    if(phase==="cook"){
+      p.set(lanes[food]*(1-u),1.57+.4*Math.sin(u*Math.PI)-.15*u,1.39*u);
+      stick.rotation.set(0,1.57*u,0);
+    }else if(phase==="dip"){
+      p.set(x*u,1.42+.56*Math.sin(u*2.25),T.MathUtils.lerp(1.39,z,u));
+      stick.rotation.set(-1.57*u,1.57*(1-u),0);
+    }else if(phase==="plate"){
+      const t=Math.min(1,(time-servedAt)/.7);
+      const pass=T.MathUtils.smoothstep(t,.33,1);
+      p.set(T.MathUtils.lerp(x,1.63,pass),1.86-.31*Math.sin(Math.min(t/.36,1)*Math.PI)-.67*pass,T.MathUtils.lerp(z,1.43,pass));
+      stick.rotation.set(-1.57*(1-pass),1.57*pass,0);
+      cta.hidden=t<1;
+    }else if(phase==="serve"){
+      const t=T.MathUtils.smoothstep(time-servedAt,0,.86);
+      p.set(1.63*(1-t),1.19+.38*t+.75*Math.sin(t*Math.PI),1.43-2.19*t);
+      stick.rotation.set(0,1.57,0);
+    }
+    if(stick.visible)bench.tongs.position.copy(p);
+    else bench.tongs.position.set(.84,1.24,1.69);
+  }
+  function closeShift(){
+    phase="over";pause.hidden=true;meter.hidden=true;cta.hidden=false;
+    danger.hidden=true;news.hidden=true;speech.hidden=true;shift.incident=null;
+    const passed=shift.sales>=shift.quota;
+    best=Math.max(best,shift.sales);
+    if(passed)day++;
+    try{localStorage.setItem(dayKey,String(day));localStorage.setItem(storeKey,String(best));}catch{/* Session only */}
+    cta.textContent=passed?"Start day "+day:"Retry day "+day;
+    audio.stopMusic();audio.play("ding");
+    copy("Kita today · ₱"+shift.sales,shift.served+" served · "+shift.stopped+" saves · "+(passed?"Next stop: ":"Try again in ")+district());
+    sticks.forEach(s=>s.visible=false);buttons.forEach(b=>b.classList.remove("picked"));
+    get("aside").hidden=true;
+  }
+  function updateShift(dt:number){
+    const miss=shift.tick(dt,phase!=="serve");
+    if(!shift.left){closeShift();return;}
+    if(miss){notify(miss);audio.play("burn");ticket();}
+    if(shift.incident){
+      const event=hazards[shift.incident];
+      if(danger.hidden){
+        news.hidden=true;danger.hidden=false;audio.play("order",1.5);
+        get("#danger b").textContent=event.title;
+        get("#danger span").textContent=event.action+"  [F]";
+      }
+      get("#danger i").style.width=100*shift.remaining/shift.duration+"%";
+    }else danger.hidden=true;
+    get("#left").textContent=Math.ceil(shift.left)+"s";
+    const ratio=shift.patience/shift.limit;
+    get("#speech i").style.width=ratio*100+"%";
+    get("#speech i").style.background=ratio<.28?"#ec4937":"#158365";
+    if(!shift.patience){
+      notify(queue.line[0].name+" left the line.");audio.play("walkout");
+      shift.lost++;shift.streak=0;next();
+    }
+    if(phase==="cook"||phase==="dip"){
+      const t=(time-cookStart)*speed*(phase==="cook"?.8:1);
+      shownNeedle=1-Math.abs(1-t%2);
+      get("#needle").style.left=shownNeedle*99+"%";
+      if(phase==="cook" && t>3.6 && !shift.incident){
+        phase="choose";meter.hidden=true;cta.hidden=true;sticks[food].visible=false;
+        buttons[food].classList.remove("picked");audio.play("burn");
+        copy("Burnt batch","Pick a fresh skewer and lift it sooner.");
+      }
+    }
+    if(phase==="serve" && time-servedAt>=.94){next();audio.play("order");}
   }
   function animate(now:number){
     const dt=Math.min(.15,Math.max(0,(now-last)*.001));last=now;
     if(!paused){
       time+=dt;
-      if(phase!=="intro" && phase!=="over"){
-        left=Math.max(0,left-dt);get("#left").textContent=Math.ceil(left)+"s";
-        if(left<=0){
-          phase="over";pause.hidden=true;meter.hidden=true;cta.hidden=false;
-          const passed=pesos>=quota();
-          if(passed){
-            day++;
-            try{localStorage.setItem(dayKey,String(day));}catch{ /* Session progress remains available. */ }
-          }
-          cta.textContent=passed?"Start day "+day:"Retry day "+day;
-          audio.stopMusic();audio.play("ding");
-          copy("Kita today · ₱"+pesos,count+" served · "+(passed?"Next stop: ":"Try again in ")+district()+" · Goal ₱"+quota());
-          sticks.forEach(s=>s.visible=false);buttons.forEach(b=>b.classList.remove("picked"));
-          get("aside").hidden=true;
-        }
-      }
-      if(phase==="dip"){
-        const t=(time-cookStart)*speed;
-        shownNeedle=1-Math.abs(1-t%2);
-        get("#needle").style.left=shownNeedle*99+"%";
-        const stick=sticks[food];
-        const lift=Math.min(1,(time-cookStart)*2.8);
-        stick.position.set(lanes[food],1.4+.47*lift,.14+lift*.14);
-        stick.rotation.set(.4+.25*lift,-.22,.05);
-      }
-      if(phase==="serve"){
-        const u=Math.min(1,(time-servedAt)/1.35);
-        placeStick(u);
-        if(u===1){next();audio.play("order");}
-      }
-      const moving=phase==="dip"||phase==="serve";
-      const reach=phase==="serve"?T.MathUtils.smoothstep(time-servedAt,0,.63):0;
-      const destination=moving?T.MathUtils.lerp(lanes[food]+.28,2.32,reach):.28;
-      const step=destination-vendor.root.position.x;
-      vendor.root.position.x+=step*(1-Math.exp(-dt*7));
-      vendor.animate(time,Math.min(1,Math.abs(step)),phase==="dip"?"cook":phase==="serve"&&perfect?"cheer":"idle");
+      if(phase!=="intro" && phase!=="over")updateShift(dt);
+      if(time>noticeUntil || shift.incident)news.hidden=true;
+      queue.update(dt,time,phase==="serve",reduced);
+      bench.grate.visible=food===2 && phase==="cook";
+      bench.update(dt,time,phase==="cook",shift.incident??"",time<lockedUntil);
+      placeStick();
       if(!reduced){
         steam.forEach((p,i)=>{
           const u=(time*.55+i*.217)%1;
@@ -272,10 +340,6 @@ export async function startStall(){
           p.scale.set(.16+.19*u,.21+.49*u,1);p.material.opacity=.19*Math.sin(u*Math.PI);
         });
         jeep.position.x=((time*1.85+7)%28)-14;
-        crowd.forEach((a,i)=>{
-          a.root.position.x=(((time*(.75+.12*i)+i*3.4)%17)-8.5)*(i%2?-1:1);
-          a.animate(time*.56+i,1,"idle");
-        });
       }
     }
     if(!paused)renderer.render(scene,camera);
