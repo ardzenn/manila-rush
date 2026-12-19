@@ -9,8 +9,16 @@ export function createCondiments(): THREE.Group {
   const group = new THREE.Group()
   group.name = 'Buko pandan & sawsawan'
   group.position.y = 1
-  const solid: THREE.BufferGeometry[] = []
-  const glass: THREE.BufferGeometry[] = []
+  type Bucket = {mount:THREE.Group,solid:THREE.BufferGeometry[],glass:THREE.BufferGeometry[]};
+  const buckets:Bucket[]=[];
+  const prepare=(name:string, x:number,z:number):Bucket=>{
+    const mount=new THREE.Group();mount.name=name;mount.position.set(x,0,z);group.add(mount);
+    const part:Bucket={mount,solid:[],glass:[]};buckets.push(part);return part;
+  };
+  const left=prepare("Player bench cooler",-2.43,1.390);
+  const right=prepare("Player bench condiments",.40,1.66);
+  const ketchup=prepare("player-ketchup-bottle",3.16,1.246);
+  let section=left;
   function put(g: THREE.BufferGeometry, color: number, x: number, y: number, z: number, transparent = false) {
     const geo = g.index ? g.toNonIndexed() : g
     const rgb = new THREE.Color(color)
@@ -18,7 +26,7 @@ export function createCondiments(): THREE.Group {
     for (let i = 0; i < data.length; i += 3) rgb.toArray(data, i)
     geo.setAttribute('color', new THREE.BufferAttribute(data, 3))
     geo.deleteAttribute('uv')
-    ;(transparent ? glass : solid).push(geo.translate(x, y, z))
+    ;(transparent ? section.glass : section.solid).push(geo.translate(x, y, z))
   }
   function box(x:number,y:number,z:number,w:number,h:number,d:number,c:number,r=.012,clear=false) {
     put(new RoundedBoxGeometry(w,h,d,1,r),c,x,y,z,clear)
@@ -50,63 +58,67 @@ export function createCondiments(): THREE.Group {
     map.colorSpace = THREE.SRGBColorSpace
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map}))
     panel.position.set(x,y,z)
-    group.add(panel)
+    section.mount.add(panel)
   }
 
-  // Insulated cooler with a recessed drip grate, floating ice and diced jelly.
-  const x = -2.69
-  box(x,.099,-.12,.77,.198,.72,jade,.04)
-  box(x,.21,-.12,.8,.06,.725,milk)
-  box(x,.635,-.12,.746,.8,.69,ice,.045,true)
-  box(x,.57,-.12,.72,.674,.662,0x8be569,.04)
-  box(x,.91,-.12,.706,.04,.65,0xc7ffa6)
-  for (let i=0;i<22;i++) {
-    const a = i*2.4
-    const g = new THREE.BoxGeometry(.076,.067,.058).rotateZ(a).rotateY(a*.57)
-    if (i<12) put(g,i%3 ? 0x2aaf59 : milk,x+.3*Math.cos(a),.32+(i%5)*.124,.198)
-    else put(g,ice,x+.26*Math.sin(a),.93,.23*Math.cos(a)-.12)
+  // Low near-side cooler: visible under the food rail without occupying the prep tray.
+  // The center moved inboard; the cup's existing landing mat is not moved.
+  box(0,.058,0,.635,.116,.434,0x006c5a,.030)
+  box(0,.123,0,.628,.042,.430,milk,.015)
+  box(0,.344,-.015,.583,.399,.389,ice,.041,true)
+  box(0,.320,-.015,.541,.346,.352,0x89c67a,.03)
+  box(0,.499,-.015,.537,.015,.346,0xd2e5ac,.004)
+  for(let i=0;i<18;i++){
+    const a=i*2.398;
+    const bits=new THREE.BoxGeometry(.043,.032,.034).rotateY(a).rotateZ(a*.41);
+    if(i<10)put(bits,i%3===0?milk:0x318552,.214*Math.cos(a),.218+(i%4)*.066,.174);
+    else put(bits,ice,.223*Math.sin(a),.503,-.015+.135*Math.cos(a));
   }
-  box(x,1.045,-.12,.792,.075,.734,jade,.031)
-  box(x,1.091,-.12,.736,.028,.668,0x38c694)
-  box(x,1.14,-.12,.26,.085,.092,jade,.024)
-  box(x,.027,.398,.46,.054,.36,jade)
-  for(let n=-4;n<=4;n++) box(x+n*.044,.06,.397,.023,.014,.27,silver)
-  rod([x,.32,.221],[x,.32,.417],.046,milk)
-  cyl(x,.31,.41,.051,.138,milk)
-  cyl(x,.249,.41,.032,.055,ink)
-  box(x,.402,.41,.153,.053,.055,red)
-  label('BUKO PANDAN',x,.65,.234,.674,.207,'#006953','#fff5be')
+  box(0,.556,-.015,.617,.058,.422,jade,.023)
+  box(0,.585,-.015,.568,.019,.381,0x2f9b72,.007)
+  box(0,.604,-.047,.196,.025,.074,0x245b50,.008)
 
-  // Staggered squeeze bottles behind the open sauce jars.
-  for (const [bx,bz,c,h] of [[2.45,-.43,0xffac19,.47],[2.76,-.414,red,.55],[3.043,-.35,0xf1d582,.405]]) {
-    cyl(bx,h/2,bz,.131,h,c,.122)
-    cyl(bx,h+.044,bz,.122,.088,c,.075)
-    cyl(bx,h+.111,bz,.081,.049,milk)
-    cyl(bx,h+.21,bz,.048,.15,c,.016)
-    cyl(bx,h*.54,bz,.131,.125,milk)
-    cyl(bx,h*.54,bz,.132,.059,c)
-  }
-  for (const [i,j] of [
-    {x:2.491,z:.024,c:0xffbd50,name:'SUKA',tilt:-.124},
-    {x:2.504,z:.426,c:0x632413,name:'TAMIS',tilt:.069},
-    {x:2.962,z:.327,c:0xcf2816,name:'SILI',tilt:.101}
-  ].entries()) {
-    const {x,z,c,name,tilt} = j
-    cyl(x,.164,z,.174,.328,ice,.185,true)
-    cyl(x,.135,z,.162,.245,c,.17)
-    cyl(x,.015,z,.172,.03,silver)
-    put(new THREE.TorusGeometry(.182,.014,6,26).rotateX(Math.PI/2),silver,x,.331,z)
-    for(let n=0;n<15;n++){
-      const angle=n*2.4, radius=.036+.007*n
-      const tint = i===1 ? 0xa54923 : [red,milk,0x699822,0xff6323][n%4]
-      put(new THREE.SphereGeometry(.015,6,4).scale(1.7,.66,1).rotateY(angle*.34),
-          tint,x+radius*Math.sin(angle),.26,z+radius*Math.cos(angle))
-    }
-    rod([x,.239,z],[x+tilt,.57,z-.102],.011,silver)
-    rod([x+tilt*.81,.51,z-.083],[x+tilt*1.27,.656,z-.128],.021,i===2 ? red : ink)
-    put(new THREE.SphereGeometry(.052,12,6).scale(1,.48,1.28),silver,x,.254,z)
-    label(name,x,.15,z+.185,.244,.088,'#fff0bb','#841d26')
-  }
+  // Small two-line cooler stripe, directly against the front above the tap.
+  const sticker=document.createElement("canvas");
+  sticker.width=360;sticker.height=160;
+  const paint=sticker.getContext("2d")!;
+  paint.fillStyle="#155548";paint.fillRect(0,0,360,160);
+  paint.strokeStyle=paint.fillStyle="#fff1bf";paint.lineWidth=7;paint.strokeRect(7,7,346,146);
+  paint.textAlign="center";paint.textBaseline="middle";paint.font="900 70px Arial, sans-serif";
+  paint.fillText("BUKO",180,51,306);paint.fillText("PANDAN",180,113,324);
+  const bukoMap=new THREE.CanvasTexture(sticker);
+  bukoMap.colorSpace=THREE.SRGBColorSpace;
+  const bukoBadge=new THREE.Mesh(new THREE.PlaneGeometry(.495,.142),new THREE.MeshBasicMaterial({map:bukoMap}));
+  bukoBadge.name="Buko Pandan cooler label";
+  bukoBadge.position.set(0,.485,.193);
+  left.mount.add(bukoBadge);
+
+  box(0,.043,.244,.350,.086,.212,0x257361,.025)
+  for(let n=-3;n<=3;n++)box(n*.040,.085,.244,.016,.009,.166,silver,.003)
+  rod([0,.317,.185],[0,.317,.278],.033,milk)
+  cyl(0,.284,.278,.036,.065,milk)
+  cyl(0,.248,.278,.027,.010,ink)
+  box(0,.366,.277,.107,.035,.043,red,.009)
+  const bukoSpout=new THREE.Object3D();
+  bukoSpout.name="buko-pandan-spout";
+  bukoSpout.position.set(0,.243,.278);
+  left.mount.add(bukoSpout);
+
+  // Keep the original red squeeze bottle at the same point. The yellow bottles were decorations.
+  section=ketchup;
+  const ketchupHeight=.55;
+  cyl(0,ketchupHeight/2,0,.131,ketchupHeight,red,.122)
+  cyl(0,ketchupHeight+.044,0,.122,.088,red,.075)
+  cyl(0,ketchupHeight+.111,0,.081,.049,milk)
+  cyl(0,ketchupHeight+.21,0,.048,.15,red,.016)
+  cyl(0,ketchupHeight*.54,0,.131,.125,milk)
+  cyl(0,ketchupHeight*.54,0,.132,.059,red)
+  label("KETCHUP",0,.279,.134,.246,.099,"#f4dfb4","#6d261c")
+  const ketchupNozzle=new THREE.Object3D();
+  ketchupNozzle.name="player-ketchup";ketchupNozzle.position.y=.835;
+  ketchup.mount.add(ketchupNozzle);
+
+  section=right;
   // Slightly splayed skewers in a ribbed tin.
   cyl(3.003,.176,-.051,.114,.352,silver,.132)
   cyl(3.003,.353,-.051,.125,.007,ink)
@@ -116,10 +128,90 @@ export function createCondiments(): THREE.Group {
     rod([3.003+dx,.345,-.051+dz],[3.003+dx*1.74,.76+.075*Math.cos(i*1.8),-.051+dz*1.65],
         .008,[0xffce78,0xfce3a1,0xc98b44][i%3])
   }
-  const opaque = new THREE.Mesh(mergeGeometries(solid),
-      new THREE.MeshStandardMaterial({vertexColors:true,roughness:.34}))
-  opaque.castShadow = opaque.receiveShadow = true
-  group.add(opaque,new THREE.Mesh(mergeGeometries(glass),
-      new THREE.MeshStandardMaterial({vertexColors:true,roughness:.09,transparent:true,opacity:.2,depthWrite:false})))
+
+  function shelf(name:string,left:number,right:number) {
+    section=prepare(name,0,0);
+    const w=right-left, x=(left+right)/2;
+    // Two hinged bays deliberately leave the original ready-food approach open.
+    box(x,-.021,-1.010,w,.054,.440,0x365b60,.021);
+    box(x,-.003,-1.209,w-.035,.032,.033,silver,.010);
+    for (const px of [left+.17,right-.17]) {
+      box(px,-.066,-.788,.086,.076,.112,0x31494b,.011);
+      rod([px,-.25,-.626],[px,-.052,-1.128],.023,0x648282);
+      rod([px,-.054,-.646],[px,-.054,-1.128],.023,ink);
+      cyl(px,-.024,-.875,.027,.014,silver);
+    }
+  }
+  shelf("Street sauce shelf left bay",.42,1.94);
+
+  const flavours = [
+    {id:"suka",text:["SUKA"],x:.78,paper:"#e9efd4",type:"#193f38",ac:0x88a98b,
+      liquid:0xe4e7bb,reflection:0xf5ecd1},
+    {id:"matamis",text:["MATAMIS"],x:1.59,paper:"#fff0be",type:"#54270f",ac:0xb9752c,
+      liquid:0x78431e,reflection:0xc17c45},
+  ] as const;
+
+  function sauceSleeve(lines:readonly string[],x:number,paper:string,font:string,id:string) {
+    const stamp = document.createElement("canvas");
+    stamp.width=512;stamp.height=176;
+    const ctx=stamp.getContext("2d")!;
+    ctx.fillStyle=paper;ctx.fillRect(0,0,512,176);
+    ctx.strokeStyle=ctx.fillStyle=font;ctx.lineWidth=8;
+    ctx.strokeRect(9,9,494,158);
+    ctx.textAlign="center";ctx.textBaseline="middle";
+    const dense=lines.length>1;
+    for(const [i,line] of lines.entries()) {
+      ctx.font=dense?"900 76px Arial, sans-serif":"900 119px Arial, sans-serif";
+      ctx.fillText(line,256,dense?51+73*i:92,471);
+    }
+    const map=new THREE.CanvasTexture(stamp);map.colorSpace=THREE.SRGBColorSpace;
+    const wrapper=new THREE.MeshBasicMaterial({map});
+    const radius=.174,arc=Math.PI*.72;
+    const yaw=-Math.atan2(x,5.48+1.01);
+    // Two paper panels follow the actual glass; no floating board or arm occluder.
+    for(const [side,angle] of [["Vendor",yaw],["Customer",yaw+Math.PI]] as const){
+      const geometry=new THREE.CylinderGeometry(radius,.146,dense ? .103 : .094,20,1,true,angle-arc/2,arc);
+      const panel=new THREE.Mesh(geometry,wrapper);
+      panel.name=side+" jar label · "+id;panel.position.y=.186;
+      section.mount.add(panel);
+    }
+  }
+
+  // Only the two mild sauces live here; both spicy sauces stay on the vendor side.
+  for(const f of flavours) {
+    section=prepare("Customer sauce jar · "+f.id,f.x,-1.01);
+    const liquid=new THREE.Object3D();
+    liquid.name=f.id+"-liquid";
+    liquid.position.y=.270;
+    section.mount.add(liquid);
+    // The mouth stays wide enough for the existing dip, but the base and sleeve are tapered.
+    cyl(0,.016,0,.120,.020,silver);
+    put(new THREE.CylinderGeometry(.181,.119,.280,26,1,true),ice,0,.159,0,true);
+    cyl(0,.145,0,.111,.246,f.liquid,.166);
+    cyl(0,.269,0,.166,.002,f.reflection);
+    put(new THREE.TorusGeometry(.181,.0075,7,30).rotateX(Math.PI/2),silver,0,.306,0);
+    put(new THREE.TorusGeometry(.132,.005,5,28).rotateX(Math.PI/2),f.ac,0,.082,0);
+    for(const theta of [-1.03,.44,2.11]) {
+      const x=Math.cos(theta),z=Math.sin(theta);
+      rod([x*.137,.095,z*.137],[x*.166,.26,z*.166],.0045,f.reflection);
+    }
+    if(f.id==="matamis"){
+      // Restrained amber glints on the dark sweet glaze; no vinegar solids.
+      for(const [x,z] of [[-.065,.067],[.035,.022],[.090,-.035]]){
+        box(x,.2705,z,.044,.002,.007,f.reflection,.001);
+      }
+    }
+    sauceSleeve(f.text,f.x,f.paper,f.type,f.id);
+  }
+
+  for(const b of buckets){
+    const opaque=new THREE.Mesh(mergeGeometries(b.solid),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.34}));
+    opaque.castShadow=opaque.receiveShadow=true;
+    b.mount.add(opaque);
+    if(b.glass.length){
+      b.mount.add(new THREE.Mesh(mergeGeometries(b.glass),
+        new THREE.MeshStandardMaterial({vertexColors:true,roughness:.09,transparent:true,opacity:.2,depthWrite:false})));
+    }
+  }
   return group
 }

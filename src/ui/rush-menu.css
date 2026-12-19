@@ -1,0 +1,63 @@
+/* Sign paint, waxed paper and a hand-stamped ticket. Scoped to the menu. */
+.rush-menu{
+  --rush-ink:#202a23;--rush-paper:#f4e5be;--rush-stamp:#8e3024;--rush-fiber:#736545;--rush-gold:#f3bf66;
+  width:100%;height:100%;overflow:auto;overscroll-behavior:contain;display:grid;
+  align-items:safe center;justify-items:center;padding:clamp(.75rem,3vw,2rem);
+  color:var(--rush-ink);background:#1c332b;
+  background-image:radial-gradient(ellipse at 70% 12%,#355442 0,transparent 55%),
+    repeating-linear-gradient(106deg,transparent 0 9px,#121e193d 10px 11px);
+  font:normal clamp(.875rem,2.5vw,1.05rem)/1.45 system-ui,sans-serif;
+}
+.rush-board{
+  width:min(100%,54rem);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);
+  grid-template-areas:"edition art" "brand art" "tag art" "head art" "desc art" "actions art";
+  align-content:center;gap:0 clamp(1rem,4vw,2.6rem);position:relative;
+  padding:clamp(1.1rem,4vw,2.15rem);background:var(--rush-paper);
+  background-image: radial-gradient(ellipse at 12% 4%, #fff4d685, transparent 48%), radial-gradient(ellipse at 90% 95%, #7e51321a, transparent 57%), repeating-linear-gradient(0deg, transparent 0 3px, #73654512 4px 5px);
+    border:2px solid #cab17a;border-radius:6px;box-shadow:0 .38rem 0 #b2814d,0 .9rem 2rem #101c18b0;
+}
+.rush-edition{grid-area:edition;color:var(--rush-stamp);font-size:.61rem;font-weight:850;letter-spacing:.11em;
+  display:flex;flex-wrap:wrap;gap:.2rem .45rem;margin:0 0 .7rem;}
+.rush-brand{grid-area:brand;display:flex;flex-wrap:wrap;gap:0 .22em;line-height:.89;
+  font:clamp(2.25rem,6.4vw,5.35rem)/.9 "Lilita One",system-ui,sans-serif;
+  letter-spacing:-.045em;color:#233b2d;}
+.rush-brand span+span{color:var(--rush-stamp);}
+.rush-cart{grid-area:art;align-self:center;min-width:0;padding:.35rem .65rem;border:1px solid #574732;
+  background:radial-gradient(ellipse at center,#906046,#432c29 78%);border-radius:4px;}
+.rush-cart svg{display:block;width:100%;max-height:13rem;filter:drop-shadow(0 .15rem .4rem #2b1c18a0);}
+.rush-tag{grid-area:tag;margin:.55rem 0 .75rem;color:#5c492e;font-weight:800;font-size:.66rem;
+  text-transform:uppercase;letter-spacing:.08em;}
+.rush-menu h1{grid-area:head;margin:0;font:clamp(1.25rem,4vw,2rem)/1.05 "Lilita One",system-ui,sans-serif;}
+.rush-description{grid-area:desc;margin:.55rem 0 1rem;max-width:33ch;font-weight:600;}
+.rush-actions{grid-area:actions;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem;}
+.rush-menu button{min-height:44px;padding:.56em .7em;border:2px solid #80664e;border-radius:4px;
+  color:var(--rush-ink);background:#fbefd4;font:750 .94em/1.1 system-ui,sans-serif;}
+.rush-menu [data-run]{background:var(--rush-gold);color:#25241b;border-color:#8d6335;}
+.rush-menu [data-run]:not(:disabled):hover{background:#ffdb8d;}
+.rush-menu button:disabled{opacity:.61;cursor:not-allowed;}
+.rush-menu :focus-visible{outline:3px solid #8e3024;outline-offset:3px;}
+.rush-settings{
+  color:var(--rush-ink);background:var(--rush-paper);border:2px solid #80664e;border-top:5px solid var(--rush-stamp);
+  border-radius:6px;width:min(calc(100% - 1.25rem),30rem);max-height:calc(100dvh - 1.25rem);
+  overflow:auto;overscroll-behavior:contain;padding:clamp(.85rem,3vw,1.25rem);
+}
+.rush-settings::backdrop{background:#151d18d1;}
+.rush-settings .rush-dialog-kicker{margin:0;color:var(--rush-stamp);font-size:.67rem;font-weight:850;letter-spacing:.12em;}
+.rush-settings h2,.rush-settings h3{margin:.25rem 0 .5rem;}
+.rush-settings h2{font:2rem/1 "Lilita One",system-ui,sans-serif;}
+.rush-settings label{display:flex;align-items:center;gap:.65rem;min-height:44px;padding:.3rem .4rem;
+  border-bottom:1px solid #bda57d;font-weight:750;}
+.rush-settings input[type=checkbox]{inline-size:1.2rem;block-size:1.2rem;accent-color:#427654;}
+.rush-settings p{margin:.35em 0 .7em;}
+.rush-settings form{display:flex;justify-content:flex-end;}
+.rush-settings form button{min-width:6rem;background:var(--rush-gold);}
+@media(max-width:615px){
+  .rush-board{max-width:25rem;grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"edition" "brand" "tag" "art" "head" "desc" "actions";}
+  .rush-cart{margin:0 0 .95rem;}
+  .rush-cart svg{max-height:9.1rem;}
+}
+@media(max-width:350px){
+  .rush-board{padding:1rem;}
+  .rush-cart svg{max-height:7.15rem;}
+}

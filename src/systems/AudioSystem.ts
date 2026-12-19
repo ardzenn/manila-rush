@@ -1,4 +1,7 @@
 export type SfxKind =
+  | "fryer-ready"
+  | "market-paid"
+  | "market-retry"
   | "sizzle"
   | "ding"
   | "order"
@@ -46,7 +49,7 @@ export class AudioSystem {
 
   unlock(): void {
     const ctx = this.ensure();
-    if (ctx.state === "suspended") void ctx.resume();
+    if (ctx.state === "suspended") void ctx.resume().catch(() => { /* A later user gesture can retry. */ });
   }
 
   startMusic(): void {
@@ -77,11 +80,25 @@ export class AudioSystem {
   }
 
   play(kind: SfxKind, pitch = 1): void {
+    const marketCue=kind==="fryer-ready"||kind==="market-paid"||kind==="market-retry";
+    if (marketCue && (this.muted || this.ctx?.state!=="running")) return;
     if (!this.ctx && !this.started && this.muted) return;
     const ctx = this.ensure();
     if (ctx.state === "suspended") return;
 
     switch (kind) {
+      case "fryer-ready":
+        this.tone(740, 0.10, "triangle", 0.075);
+        this.tone(1110, 0.13, "sine", 0.054, 0.075);
+        break;
+      case "market-paid":
+        this.noiseBurst(0.052, 2400, 1.1, 0.035);
+        this.tone(1175, 0.075, "sine", 0.073);
+        this.tone(1760, 0.12, "sine", 0.048, 0.044);
+        break;
+      case "market-retry":
+        this.slide(355, 265, 0.115, "triangle", 0.055);
+        break;
       case "sizzle":
         this.noiseBurst(0.16, 1700, 0.8, 0.08);
         break;

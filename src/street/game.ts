@@ -59,7 +59,7 @@ export function startStreet() {
   const nena = createActor("nena");
   nena.root.scale.setScalar(1.16);
   scene.add(nena.root);
-  const cast = guests.map(createActor);
+  const cast = guests.map(kind=>createActor(kind));
   for (const a of cast) scene.add(a.root);
   const plates = lanes.map((_,i)=>createDish(i));
   for(const p of plates){ p.visible=false; nena.root.add(p); p.position.set(0,1.075,.44); }

@@ -1,5 +1,5 @@
 import * as T from "three";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 function enamel(kind: "sign" | "tarp" | "steel") {
@@ -10,9 +10,9 @@ function enamel(kind: "sign" | "tarp" | "steel") {
   let seed = 573;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const gradient = ctx.createLinearGradient(0, 0, 0, h);
-  const palette = kind === "steel" ? ["#989f99","#e9e7cf","#a5b7bc","#e4dcca"]
+  const palette = kind === "steel" ? ["#697476","#aab1ae","#8d999b","#bac0b8"]
     : kind === "sign" ? ["#094850","#098380","#168c82","#075357"]
-    : ["#193a72","#247dc7","#2e86c4","#104f97"];
+    : ["#203745","#365660","#496b71","#294650"];
   palette.forEach((c,i)=>gradient.addColorStop(i/3,c));
   ctx.fillStyle = gradient;
   ctx.fillRect(0,0,w,h);
@@ -94,16 +94,46 @@ function enamel(kind: "sign" | "tarp" | "steel") {
     ctx.globalAlpha=random()*.65;
     for(let j=0;j<4;j++)ctx.fillRect(x+random()*13,y+random()*6,random()*6,random()*2);
   }
+  if (kind !== "sign") {
+    ctx.save();
+    for (let i = 0; i < 180; i++) {
+      const x = random() * w, y = random() * h, length = 24 + random() * (kind === "steel" ? 150 : 95);
+      ctx.globalAlpha = 0.03 + random() * 0.08;
+      ctx.strokeStyle = random() < 0.5 ? "#f4d29b" : "#294a53";
+      ctx.lineWidth = 2 + random() * 6; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x + length * 0.3, y - 4, x + length * 0.65, y + 4, x + length, y - 1); ctx.stroke();
+    }
+    ctx.restore();
+  }
   const map=new T.CanvasTexture(canvas);
   map.colorSpace=T.SRGBColorSpace;
   map.anisotropy=4;
-  return new T.MeshStandardMaterial({map,side:T.DoubleSide,roughness:kind==="steel"?.39:.78,metalness:kind==="steel"?.21:0});
+  return new T.MeshStandardMaterial({map,side:T.DoubleSide,roughness:kind==="steel"?.54:.82,metalness:kind==="steel"?.32:0});
+}
+
+// Worktop geometry authored in Blender via MCP and converted from Z-up to Y-up.
+function blenderWorktop(): T.BufferGeometry {
+  const xyz = [-3.182,-0.03,0.622,-3.182,-0.012,0.64,-3.2,-0.012,0.622,-3.182,-0.012,0.622,-3.182,0.012,0.64,-3.182,0.03,0.622,-3.2,0.012,0.622,-3.182,0.012,0.622,-3.182,-0.03,-0.622,-3.2,-0.012,-0.622,-3.182,-0.012,-0.64,-3.182,-0.012,-0.622,-3.182,0.03,-0.622,-3.182,0.012,-0.64,-3.2,0.012,-0.622,-3.182,0.012,-0.622,3.182,-0.03,0.622,3.2,-0.012,0.622,3.182,-0.012,0.64,3.182,-0.012,0.622,3.182,0.03,0.622,3.182,0.012,0.64,3.2,0.012,0.622,3.182,0.012,0.622,3.182,-0.03,-0.622,3.182,-0.012,-0.64,3.2,-0.012,-0.622,3.182,-0.012,-0.622,3.182,0.03,-0.622,3.2,0.012,-0.622,3.182,0.012,-0.64,3.182,0.012,-0.622];
+  const geometry = new T.BufferGeometry();
+  const uv: number[] = [];
+  for (let i=0;i<xyz.length;i+=3) uv.push(xyz[i]/6.4+.5,xyz[i+2]/1.28+.5);
+  geometry.setAttribute("position",new T.Float32BufferAttribute(xyz,3));
+  geometry.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+  geometry.setIndex([18,21,4,18,4,1,26,29,22,26,22,17,28,12,5,28,5,20,2,6,14,2,14,9,10,13,30,10,30,25,8,0,3,8,3,11,11,3,2,11,2,9,1,4,7,1,7,3,3,7,6,3,6,2,5,12,15,5,15,7,7,15,14,7,14,6,13,10,11,13,11,15,15,11,9,15,9,14,24,8,11,24,11,27,27,11,10,27,10,25,12,28,31,12,31,15,15,31,30,15,30,13,29,26,27,29,27,31,31,27,25,31,25,30,16,24,27,16,27,19,19,27,26,19,26,17,28,20,23,28,23,31,31,23,22,31,22,29,21,18,19,21,19,23,23,19,17,23,17,22,0,16,19,0,19,3,3,19,18,3,18,1,20,5,7,20,7,23,23,7,4,23,4,21,8,24,16,8,16,0]);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+export function createVendorWorktop(width: number): T.Mesh {
+  const geometry=blenderWorktop();
+  geometry.scale(width/6.4,.5,1.69/1.28);
+  return new T.Mesh(geometry,enamel("steel"));
 }
 
 export function createCart(): T.Group {
   const cart=new T.Group();
   const parts:T.BufferGeometry[]=[];
-  const red=0xc43725, dark=0x282933, steel=0xb3bfc0, teal=0x116965, yellow=0xf7ba49;
+  const red=0x8e3f30, dark=0x28302f, steel=0xa1adad, teal=0x294f4d, yellow=0xc09c55;
   function metal(g:T.BufferGeometry,x:number,y:number,z:number,color:number){
     const geo=g.index?g.toNonIndexed():g;
     const rgb=new Float32Array(geo.attributes.position.count*3);
@@ -127,7 +157,7 @@ export function createCart(): T.Group {
   bar(0,.933,0,6.37,.065,1.25,red);
   bar(0,.416,.605,6.3,.015,.015,yellow);
   surface(new T.PlaneGeometry(6.24,.48),enamel("sign"),.66,.599);
-  surface(new RoundedBoxGeometry(6.4,.06,1.28,2,.022),enamel("steel"),.97,0);
+  surface(blenderWorktop(),enamel("steel"),.97,0);
   const lamp=new T.MeshBasicMaterial({color:0xffefbc});
   for(const s of [-1,1]){
     for(const z of [-.52,.52]){

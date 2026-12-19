@@ -1,0 +1,28 @@
+/* These transparent hit areas follow actual world meshes. No inventory panel or tiles. */
+#merienda #refill-drawer,#merienda .refill-drop-targets{position:absolute;inset:0;pointer-events:none;z-index:4}
+#merienda .refill-drop-targets{z-index:5}
+#merienda :is(.refill-hotspot,.refill-world-source,.refill-world-target){
+ position:absolute;translate:-50% -50%;padding:0;border:0;box-shadow:none;background:transparent;
+ pointer-events:auto;touch-action:none;color:#fff4d8;border-radius:5px;
+}
+#merienda .refill-hotspot{width:48px;height:44px;z-index:4;cursor:grab}
+#merienda .refill-world-source{width:var(--pack-hit,25px);height:var(--pack-hit,25px);cursor:grab}
+#merienda :is(.refill-hotspot,.refill-world-source):is(:focus-visible,:hover,[aria-pressed="true"]){background:transparent;outline:1px solid #ffd389;outline-offset:1px}
+#merienda .refill-world-target{
+ min-width:44px;min-height:44px;gap:2px;flex-direction:column;padding:3px 4px;
+ max-width:27vw;white-space:normal;text-align:center;background:transparent;border:1px dashed #ffd995a8;
+}
+#merienda .refill-world-target:is(:focus-visible,:hover){outline:2px solid #ffd995;outline-offset:1px;background:transparent}
+#merienda .refill-world-target meter{width:30px;height:6px;pointer-events:none;opacity:0}
+#merienda .refill-world-target[data-refill-label-active="true"] meter{opacity:1}
+#merienda .refill-world-hint,#merienda .refill-world-status{
+ position:absolute;z-index:4;pointer-events:none;padding:3px 6px;border-radius:4px;
+ background:#172b29e8;color:#fff0cd;font:600 11px/1.2 system-ui,sans-serif;
+}
+#merienda .refill-world-hint{z-index:6;translate:-50% -50%;max-width:135px;text-align:center}
+#merienda .refill-world-status{right:3%;bottom:18%;max-width:min(45vw,230px)}
+/* Close-up shows the attached physical drawer without unrelated station labels. */
+#merienda.refill-inspection :is(#prices,#pan,#pay,#powder,#fries-prep,#ketchup-option,#buko-order,#dip0,#dip1,#dip2,#dip3){visibility:hidden}
+#merienda.refill-inspection :is(#prices,#pan,#pay,#powder,#fries-prep,#ketchup-option,#buko-order,#dip0,#dip1,#dip2,#dip3) *{visibility:hidden}
+
+#merienda.refill-inspection :is(header,aside,footer,#speech,#queued-order,#danger,#news){visibility:hidden}

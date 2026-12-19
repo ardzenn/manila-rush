@@ -1,5 +1,7 @@
+import parolUrl from "../assets/parol.glb?url";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const ink = "#203044";
 const ochre = "#efab3f";
@@ -38,6 +40,8 @@ function shopfronts(random: () => number) {
       g.fillRect(15, 15, 482, 166);
       g.fillStyle = color;
       g.fillRect(20, 20, 472, 148);
+      // Layer translucent warm and cool marks under the lettering.
+      for (let i = 0; i < 48; i++) { g.fillStyle = i % 3 ? "#ffe2ad18" : "#142b3b18"; g.fillRect(24 + (i * 73) % 430, 24 + (i * 41) % 136, 8 + (i % 5) * 5, 1 + i % 3); }
       g.strokeStyle = cream;
       g.lineWidth = 3;
       g.strokeRect(27, 27, 458, 134);
@@ -75,8 +79,7 @@ function shopfronts(random: () => number) {
       g.fillRect(372, 302, 100, 66);
       g.fillStyle = color;
       g.font = "bold 22px sans-serif";
-      g.fillText("BUKAS", 422, 331);
-      g.fillText("PO", 422, 356);
+      g.fillText("OPEN", 422, 344);
       for (let j = 0; j < 4400; j++) {
         g.fillStyle = j % 2 ? "#f7e2b920" : "#100a1726";
         g.fillRect(random() * 512, random() * 512, 1 + random() * 3, random() * 3);
@@ -88,9 +91,9 @@ function shopfronts(random: () => number) {
 
 function pavement(random: () => number) {
   return texture(2048, 1024, g => {
-    g.fillStyle = "#656779";
+    g.fillStyle = "#535856";
     g.fillRect(0, 0, 2048, 512);
-    g.fillStyle = "#b6afa5";
+    g.fillStyle = "#a59c89";
     g.fillRect(0, 512, 2048, 512);
     for (let y = 512; y < 1024; y += 128) {
       for (let x = 0; x < 2048; x += 160) {
@@ -113,11 +116,36 @@ function pavement(random: () => number) {
       g.strokeStyle = "#332b3544";
       g.stroke();
     }
+    // Local texture-only RNG preserves the placement and silhouettes of all existing shops.
+    let roadSeed=41713;
+    const speckle=()=>((roadSeed=(Math.imul(roadSeed,1664525)+1013904223)>>>0)/4294967296);
+    for(let i=0;i<4600;i++){
+      const x=speckle()*2048,y=speckle()*510;
+      g.fillStyle=i%3?"#1b242529":"#d4c7a62a";
+      g.fillRect(x,y,1+speckle()*3,1+speckle()*2);
+    }
+    for(let i=0;i<22;i++){
+      const x=speckle()*2048,y=50+speckle()*395;
+      g.beginPath();g.moveTo(x,y);
+      let px=x,py=y;
+      for(let k=0;k<8;k++){
+        px+=6+speckle()*12;py+=(speckle()-.51)*9;g.lineTo(px,py);
+      }
+      g.strokeStyle=i%4?"#25282673":"#c1b4a33a";g.lineWidth=i%4?1.8:1;g.stroke();
+    }
+    for(let i=0;i<15;i++){
+      const x=speckle()*2048,y=30+speckle()*450,rx=28+speckle()*110,ry=6+speckle()*16;
+      g.save();g.translate(x,y);g.scale(1,ry/rx);
+      const shade=g.createRadialGradient(0,0,0,0,0,rx);
+      shade.addColorStop(0,"#171e1f39");shade.addColorStop(.65,"#19212327");shade.addColorStop(1,"#18212300");
+      g.fillStyle=shade;g.fillRect(-rx,-rx,2*rx,2*rx);g.restore();
+    }
+
     for (let x = 0; x < 2048; x += 240) {
-      g.fillStyle = "#ece3c6";
+      g.fillStyle = "#c9c0a6";
       g.fillRect(x, 320, 127, 7);
     }
-    g.fillStyle = "#e7ac49";
+    g.fillStyle = "#b58e4e";
     g.fillRect(0, 480, 2048, 6);
     g.fillStyle = "#20243766";
     g.fillRect(0, 502, 2048, 12);
@@ -179,6 +207,8 @@ export function createMarket(): T.Group {
       box(px,4.2,-8.08,.87,1,.06,j%2?"#507485":"#fbca87");
       box(px,4.2,-8.04,.045,1,.04,ink);
       box(px,4.2,-8.04,.9,.05,.04,ink);
+      box(px,3.59,-8.02,1.04,.07,.18,ink); box(px,3.64,-7.93,1.02,.025,.025,"#9f8066");
+      box(px-.24,4.47,-8.005,.035,.27,.01,j%2?"#718690":"#f9d6a2",0,-.35);
     }
     box(x,3.52,-8.04,3.83,.12,.62,"#8e8581");
     // Uneven strips of canvas sag between the two edge supports.
@@ -263,5 +293,7 @@ export function createMarket(): T.Group {
   solids.receiveShadow=true;
   shopsMesh.receiveShadow=true;
   market.add(shopsMesh,solids);
+  // Blender-made capiz lanterns add a warm handmade accent to the market.
+  new GLTFLoader().load(parolUrl, ({ scene }) => { [-4.2, 4.2].forEach(x => { const lantern = scene.clone(); lantern.position.set(x, 2.3, -4.2); lantern.scale.setScalar(0.7); market.add(lantern); }); }, undefined, (error) => console.warn("Parol asset unavailable:", error));
   return market;
 }

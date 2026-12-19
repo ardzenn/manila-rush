@@ -1,0 +1,53 @@
+/* Merienda counter: information on paper, physical actions stay at their world anchors. */
+#merienda{--hud-kraft:#f4e5be;--hud-dark:#202a23;--hud-red:#8e3024;--hud-line:#736545}
+#merienda:before{background:linear-gradient(#16191951,transparent 24%,transparent 84%,#16191945)}
+#merienda header{align-items:center;top:max(6px,env(safe-area-inset-top));left:2%;right:2%;gap:5px;pointer-events:none}
+#merienda header nav{pointer-events:auto;gap:3px;flex-wrap:wrap;justify-content:flex-end}
+#merienda header nav button:not(#side){min-height:44px;min-width:44px;padding:0 10px;border-radius:3px;background:#202a23f2;border:1px solid #f4e5be8c;color:#fff6dc;font:750 12px/1 system-ui,sans-serif}
+#merienda header nav button:not(#side):hover,#merienda header nav button:not(#side):focus-visible{background:#47402d}
+#merienda button:focus-visible{outline:2px solid #ffe08a;outline-offset:2px}
+#merienda .logotype{font-size:clamp(21px,3.65vw,42px);white-space:nowrap}
+#merienda #speech,#merienda #queued-order{box-sizing:border-box;border-radius:2px;transform:none;box-shadow:0 2px 0 #231e15b0;padding:5px 8px;max-width:min(26vw,245px)}
+#merienda #speech{left:35%;top:66px;background:var(--hud-kraft);color:var(--hud-dark);border:1px solid var(--hud-line);border-left:4px solid var(--hud-red)}
+#merienda #speech::after{display:none}
+#merienda #speech b,#merienda #queued-order span{font:800 9px/1.14 system-ui,sans-serif;letter-spacing:.07em;text-transform:uppercase;color:#703125}
+#merienda #speech strong,#merienda #queued-order strong{font:750 13px/1.13 system-ui,sans-serif;margin:2px 0 3px;overflow-wrap:anywhere}
+#merienda #speech div{height:3px;border-radius:0;background:#c4b68f}
+#merienda #speech #buko-request{color:#24483c;font-size:10px}
+#merienda #queued-order{left:62%;top:66px;border:1px dashed #917b54;background:#faedcce8;color:var(--hud-dark);gap:1px}
+#merienda #queued-order strong{font-size:11px;margin:0}
+#merienda #news{right:2%;top:auto;bottom:76px;background:#262c23;color:#fff1c5;border:1px solid #e6c17e;border-radius:3px;max-width:min(265px,65vw);overflow-wrap:anywhere}
+#merienda #danger{min-height:44px;border-radius:3px;border:1px solid #ffe1a2;background:#842a23;color:#fff2ce;padding:7px 10px}
+#merienda aside{top:66px;left:2%;width:auto;max-width:30vw;transform:none;clip-path:none;background:var(--hud-kraft);border:1px solid var(--hud-line);border-top:3px solid #816744;padding:5px 8px;pointer-events:none}
+#merienda aside b{font:800 9px/1.1 system-ui,sans-serif;text-transform:uppercase}
+#merienda aside #totals{font:800 13px/1.1 system-ui,sans-serif;margin:4px 0 1px;border-top:1px dashed #a28d66;padding:4px 0 0;gap:8px}
+#merienda aside #served{font:650 10px/1.1 system-ui,sans-serif}
+#merienda footer,#merienda footer:has(.cta[hidden]){left:2%;right:2%;bottom:max(4px,env(safe-area-inset-bottom));border:1px solid #e3cf9766;border-radius:3px;background:#202a23f2;padding:6px 9px;gap:7px}
+#merienda footer:not(:has(#restock-shop:not([hidden]))) h1,#merienda footer:has(.cta[hidden]) h1{font-size:clamp(15px,2.2vw,25px);letter-spacing:.005em;line-height:1.1}
+#merienda footer #prompt{font-size:clamp(11px,1.45vw,14px);line-height:1.16;text-shadow:none;color:#f9eacc;overflow-wrap:anywhere}
+#merienda .cta{min-height:44px;border-radius:3px;background:#ffd06a;color:#262318;box-shadow:none;font-size:clamp(14px,2vw,18px);padding:.5em .82em}
+#merienda footer #sauce{background:#171e19;color:#fff1c9;border:1px solid #c1b48d;border-radius:3px;padding:3px 6px}
+#merienda footer #sauce p{font-size:11px;text-shadow:none}
+#merienda footer #track{height:6px;margin-top:3px}
+#merienda #pay{background:#174f3c;border:2px solid #ffdc8a;font-weight:900}
+#merienda #pay:not(:disabled):hover{background:#216649}
+#merienda #prices .ticket-face{border-radius:2px;box-shadow:0 1px 0 #413120;background:#f6e9c6;border-color:#977950}
+@media(orientation:portrait){
+ #merienda header{align-items:stretch;gap:3px}
+ #merienda header nav{justify-content:flex-start;gap:3px}
+ #merienda header nav button:not(#side){font-size:11px;padding:0 8px}
+ #merienda #speech{left:3%;top:22%;max-width:50vw}
+ #merienda #queued-order{left:56%;top:22%;max-width:41vw}
+ #merienda #speech strong{font-size:12px}
+ #merienda aside{top:auto;bottom:83px;max-width:35vw;padding:4px 6px}
+ #merienda aside #totals{font-size:11px}
+ #merienda footer:not(:has(#restock-shop:not([hidden]))){flex-direction:row;text-align:left;justify-content:space-between;align-items:center}
+ #merienda footer:has(.cta[hidden]):has(#sauce:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) minmax(85px,.9fr)}
+ #merienda footer:has(.cta[hidden]) #sauce{box-sizing:border-box;width:100%}
+ #merienda footer #copy{min-width:0}
+ #merienda #news{bottom:96px}
+}
+@media(max-height:510px) and (orientation:landscape){
+ #merienda #speech,#merienda #queued-order,#merienda aside{top:55px}
+}
+@media(prefers-reduced-motion:reduce){#merienda header button{transition:none}}

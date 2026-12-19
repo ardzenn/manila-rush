@@ -4,6 +4,8 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const steel = 0xc5d2da;
 const gloss = new T.MeshStandardMaterial({ vertexColors:true, roughness:.33, metalness:.12 });
+// Wet food reflects softly; the shared enamel gloss otherwise whites out dark sauce.
+const sauceFill = new T.MeshStandardMaterial({ vertexColors:true, roughness:.64, metalness:0 });
 const crisp = new T.MeshStandardMaterial({ vertexColors:true, roughness:.58 });
 const cache = new Map<string, T.Group>();
 
@@ -126,22 +128,36 @@ export function basket():T.Group {
   });
 }
 
-export function dips():T.Group {
-  return build("Sawsawan",(p,group)=>{
-    [0xf1c86a,0x78301a,0xd42512].forEach((sauce,i)=>{
-      const x=1.02+i*.52, z=1.43;
-      p.add(new T.CylinderGeometry(.238,.154,.19,32),0xfff0cf,x,1.1,z);
-      p.add(new T.TorusGeometry(.232,.012,8,32).rotateX(Math.PI/2),0x188e93,x,1.196,z);
-      p.add(new T.CylinderGeometry(.216,.216,.008,32),sauce,x,1.198,z);
-      const mix=[[0x8d329c,0xfff6d0,0x399d29,0xfe2c11],[0xffca77,0x532115,0x873e16],[0x9f1913,0xffd084,0xf35511]];
-      for(let k=0;k<(i===1?6:17);k++){
-        const angle=k*2.4+i;
-        const r=.04+.145*((k*7)%17)/17;
-        const chip=new T.BoxGeometry(.023,.009,.012).rotateY(angle);
-        p.add(chip,mix[i][k%mix[i].length],x+Math.cos(angle)*r,1.204,z+Math.sin(angle)*r);
-      }
-      p.add(new T.TorusGeometry(.18,.005,5,12,.79).rotateX(-Math.PI/2).rotateY(2.3),0xffe1ab,x,1.204,z);
-    });
-    p.bake(group);
+// Exactly two vendor-side bowls. Customer jars stay on their separate shelf.
+// These centres leave air between the bowls and clear the pan and ketchup bottle.
+export const PLAYER_DIP_SLOTS = Object.freeze([1.54,2.45].map(x=>Object.freeze({x,z:1.43})));
+
+export function createPlayerDipBowl(i:number): T.Group {
+  if(i!==0&&i!==1)throw new RangeError("Unknown mild player sauce bowl "+i);
+  const suka=i===0;
+  const liquid=suka?0xe7c899:0x713818;
+  const edge=suka?0xf5d8a6:0x9d5b2c;
+  const reflection=suka?0xffe8bf:0xc78844;
+  return build("Sawsawan bowl "+i,(p,group)=>{
+    // Short glazed foot, cream stoneware, and separate colored rim and liquid.
+    p.add(new T.CylinderGeometry(.162,.167,.022,32),0xc5ad84,0,1.01,0);
+    p.add(new T.CylinderGeometry(.238,.154,.19,40),0xfff0cf,0,1.1,0);
+    p.add(new T.TorusGeometry(.195,.006,8,40).rotateX(Math.PI/2),0xbad4c3,0,1.094,0);
+    p.add(new T.TorusGeometry(.232,.012,8,40).rotateX(Math.PI/2),0x188e93,0,1.196,0);
+    p.bake(group); // Keep the original glaze on the ceramic and rim.
+    p.add(new T.CylinderGeometry(.216,.216,.008,40),liquid,0,1.198,0);
+    p.add(new T.TorusGeometry(.211,.003,6,40).rotateX(Math.PI/2),edge,0,1.202,0);
+    // Plain Suka has no solids or chile. Two quiet arcs give both liquids a surface reflection.
+    p.add(new T.TorusGeometry(.167,.0035,6,20,1.12).rotateX(-Math.PI/2).rotateY(2.3),reflection,0,1.204,0);
+    p.add(new T.TorusGeometry(.179,.0025,6,14,.40).rotateX(-Math.PI/2).rotateY(2.06),reflection,0,1.204,0);
+    p.bake(group,sauceFill);
   });
+}
+
+export function dips():T.Group {
+  const group=new T.Group();group.name="Sawsawan";
+  PLAYER_DIP_SLOTS.forEach(({x,z},i)=>{
+    const bowl=createPlayerDipBowl(i);bowl.position.set(x,0,z);group.add(bowl);
+  });
+  return group;
 }

@@ -109,7 +109,7 @@ export function createJeepney(): THREE.Group {
     rubber: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.91 }),
     lights: new THREE.MeshBasicMaterial({ vertexColors: true }),
   };
-  const { box, tube, finish } = builder(group, materials);
+  const { add, box, tube, finish } = builder(group, materials);
   function label(x: number, y: number, z: number, w: number, h: number, angle: number, mat: THREE.Material) {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     mesh.position.set(x, y, z);
@@ -117,7 +117,7 @@ export function createJeepney(): THREE.Group {
     group.add(mesh);
   }
   const mural = sign("MAYNILA", 5.2, true);
-  const route = sign("QUIAPO  •  ESPAÑA", 8);
+  const route = sign("MAYNILA", 8);
   const plate = sign("MNL  728", 3.6);
   box(-0.1, 0.58, 0, 5.14, 0.27, 1.54, black);
   box(-0.56, 0.78, 0, 4.12, 0.26, 1.82, blue);
@@ -183,6 +183,25 @@ export function createJeepney(): THREE.Group {
   for (const x of [-2.52, -1.31, -0.07, 1.17]) {
     tube([x, 2.36, -0.84], [x, 2.36, 0.84], 0.024);
   }
+  // Driver seated at the controls, visible through the open side of the cab.
+  add(new THREE.CylinderGeometry(0.16, 0.12, 0.32, 12).translate(0.72, 1.45, 0.45), 0x486778, "enamel");
+  const driverHead = new THREE.SphereGeometry(1, 20, 14);
+  const hpos = driverHead.getAttribute("position");
+  for (let i = 0; i < hpos.count; i++) { const y = hpos.getY(i); const taper = 1 - 0.24 * Math.max(0, -y); hpos.setXYZ(i, hpos.getX(i) * taper, y, hpos.getZ(i) * taper); }
+  driverHead.computeVertexNormals();
+  add(driverHead.scale(0.155, 0.19, 0.13).translate(0.78, 1.75, 0.45), 0xb77c58, "enamel");
+  add(new THREE.SphereGeometry(1, 12, 8).scale(0.16, 0.075, 0.135).translate(0.76, 1.89, 0.45), 0x242b30, "enamel");
+  add(new THREE.SphereGeometry(1, 10, 8).scale(0.05, 0.045, 0.05).translate(0.92, 1.74, 0.45), 0xb77c58, "enamel");
+  add(new THREE.SphereGeometry(1, 10, 8).scale(0.032, 0.019, 0.009).translate(0.84, 1.78, 0.58), ivory, "enamel");
+  add(new THREE.SphereGeometry(1, 8, 6).scale(0.012, 0.016, 0.008).translate(0.85, 1.78, 0.591), dark, "enamel");
+  box(0.84, 1.815, 0.58, 0.08, 0.014, 0.012, dark, -0.08);
+  box(0.88, 1.68, 0.55, 0.055, 0.011, 0.012, 0x713f34, 0.04);
+  add(new THREE.SphereGeometry(1, 10, 8).scale(0.04, 0.065, 0.025).translate(0.65, 1.75, 0.55), 0xa76a4c, "enamel");
+  box(0.75, 1.6, 0.57, 0.18, 0.025, 0.03, 0xc7d1c0, -0.08);
+  tube([0.78, 1.51, 0.58], [1.02, 1.39, 0.58], 0.065, 0x486778);
+  tube([1.02, 1.39, 0.58], [1.17, 1.43, 0.55], 0.043, 0xb77c58);
+  add(new THREE.TorusGeometry(0.13, 0.022, 6, 16).rotateY(pi / 2).translate(1.18, 1.43, 0.45), dark, "rubber");
+
   finish();
 
   const wheel = new THREE.Group();

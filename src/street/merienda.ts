@@ -215,3 +215,11 @@ export function createTray(index:number): THREE.Group {
 export function createStick(index:number): THREE.Group {
   return (sticks[index] ??= build(index,false)).clone();
 }
+
+/** Cut one actual cooked fritter from the same recipe/material as the shelf art. */
+export function createTrayFritter(index:number): THREE.Group {
+  if (index !== 0 && index !== 1) throw new RangeError("Expected fish ball or kwek-kwek");
+  const group = new THREE.Group();
+  batch(group,[fritter(index,index===0?.078:.092,random(1207+index))],crust(index));
+  return group;
+}

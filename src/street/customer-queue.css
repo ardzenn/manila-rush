@@ -1,0 +1,14 @@
+/* An upcoming request is a small read-only ticket, never a second pay button. */
+#merienda #queued-order{
+  position:absolute;left:51%;top:10%;z-index:2;pointer-events:none;
+  display:grid;gap:.2em;padding:.38em .55em;max-width:min(225px,29vw);
+  background:#193b37;color:#fff2d4;border:1px solid #a9bc9c;border-radius:6px;
+  box-shadow:0 2px #121e2170;font:700 .75em/1.12 system-ui,sans-serif;
+}
+#merienda #queued-order span{
+  color:#f9d982;font-size:.80em;letter-spacing:.045em;text-transform:uppercase;
+}
+#merienda #queued-order strong{font-weight:750}
+@media(orientation:portrait){
+  #merienda #queued-order{left:50%;top:30%;max-width:44vw;font-size:10px}
+}

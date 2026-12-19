@@ -1,0 +1,33 @@
+/* Existing tray targets and HUD controls stay at the same positions. */
+#merienda #prices .ticket-face{visibility:hidden}
+#merienda #prices .ticket:focus-visible{outline:2px dashed #fff2d4;outline-offset:2px}
+#merienda #food-guide-open{min-height:44px;padding:.35em .58em;touch-action:manipulation}
+#merienda #food-guide-open:focus-visible{outline:2px solid #ffe18d;outline-offset:2px}
+#merienda #food-guide{
+  --guide-ink:#202a23;--guide-paper:#f4e5be;--guide-stamp:#8e3024;
+  box-sizing:border-box;width:min(28rem,calc(100% - 18px));max-height:calc(100dvh - 18px);
+  overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:clamp(12px,3vw,18px);
+  color:var(--guide-ink);background:var(--guide-paper);
+  background-image:repeating-linear-gradient(0deg,transparent 0 3px,#73654512 4px 5px);
+  border:2px solid #c1a571;border-top:5px solid var(--guide-stamp);border-radius:5px;
+  box-shadow:0 .5rem 2rem #151d1890;
+}
+#merienda #food-guide::backdrop{background:#151d18cc}
+#merienda #food-guide .guide-category{color:var(--guide-stamp);font-size:.62rem;font-weight:850;letter-spacing:.1em;}
+#merienda #food-guide h2{font-size:1.8rem;margin:.15em 0 .2em}
+#merienda #food-guide p{font-size:.8rem;line-height:1.35;text-shadow:none}
+#merienda #food-guide ol{margin:.65rem 0;padding:0;list-style:none;counter-reset:guide-row}
+#merienda #food-guide li{
+  counter-increment:guide-row;display:grid;grid-template-columns:1.2rem 2.15rem minmax(0,1fr) auto;
+  align-items:center;gap:.35rem;padding:.28rem .2rem;border-bottom:1px solid #bda57d;font-size:.88rem;
+}
+#merienda #food-guide li::before{content:counter(guide-row,decimal-leading-zero);color:#785c38;font-size:.65rem;font-weight:800}
+#merienda #food-guide li small{color:#332f24;font-size:.72rem;font-weight:700;text-align:right}
+#merienda #food-guide li[data-stock="out"] small{color:var(--guide-stamp)}
+#merienda #food-guide .guide-icon{display:block;width:2rem;height:2rem;background:#f0cf8c;border-radius:4px}
+#merienda #food-guide .guide-icon svg{display:block;width:100%;height:100%}
+#merienda #food-guide button{min-height:44px;margin-top:.25rem;background:#f3bf66;color:var(--guide-ink);
+ border:2px solid #8d6335;border-radius:4px}
+#merienda #food-guide button:hover{background:#ffdb8d}
+#merienda #food-guide button:focus-visible{outline:3px solid var(--guide-stamp);outline-offset:3px}
+@media(max-width:420px) and (orientation:portrait){#merienda header nav{flex-wrap:wrap}#merienda #food-guide-open{font-size:11px}}

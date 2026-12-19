@@ -1,0 +1,12 @@
+/* Hide printed HUD tags only; keep physical mesh art, event targets and accessible names. */
+#merienda [data-object-anchor]:is(#pan,#dip0,#dip1),
+#merienda #prices .ticket[data-object-anchor] .ticket-face{opacity:0}
+#merienda .object-hover-label{
+  position:absolute;z-index:5;box-sizing:border-box;pointer-events:none;
+  max-width:calc(100% - 12px);padding:5px 8px;border-radius:2px;
+  background:#f4e5be;color:#202a23;border:1px solid #736545;
+  box-shadow:0 2px 0 #202a23b8;
+  font:750 12px/1.15 system-ui,sans-serif;
+  white-space:normal;overflow-wrap:anywhere;text-align:center;
+}
+#merienda.refill-inspection .object-hover-label,#merienda:has(dialog[open]) .object-hover-label{display:none}

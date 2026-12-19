@@ -3,14 +3,65 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 type Action = "idle" | "cook" | "carry" | "cheer";
+
+// This is portrait/rig presentation only. The stall owns who orders, when,
+// the tray target, queue movement and every inventory/payment consequence.
+export const CUSTOMER_POINT_SECONDS = 1.38;
+const pointDown = new THREE.Vector3(0, -1, 0);
+
+function pointWeight(elapsed: number, reduced: boolean) {
+  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= CUSTOMER_POINT_SECONDS) return 0;
+  if (reduced) return 1;
+  const smooth = (t: number) => (t = THREE.MathUtils.clamp(t, 0, 1)) * t * (3 - 2 * t);
+  return Math.min(smooth(elapsed / 0.25), smooth((CUSTOMER_POINT_SECONDS - elapsed) / 0.31));
+}
 type Part = THREE.Group;
-type Shape = "smooth" | "round" | "box" | "ball" | "tube" | "taper" | "skirt" | "ring" | "tip";
+type Shape = "smooth" | "humanHead" | "tailored" | "sleeve" | "round" | "box" | "ball" | "tube" | "taper" | "skirt" | "ring" | "tip" | "brow";
 const ink = 0x21182c;
 const white = 0xfff6db;
-const gold = 0xffba27;
-const red = 0xe6293a;
+const gold = 0xc6923c;
+const red = 0xa94d43;
 const shapes = {
   smooth: new THREE.SphereGeometry(0.5, 24, 18),
+  brow: (() => { const p = new THREE.Shape(); p.moveTo(-0.5, -0.18); p.quadraticCurveTo(-0.16, 0.36, 0.28, 0.23); p.quadraticCurveTo(0.46, 0.12, 0.5, -0.1); p.quadraticCurveTo(0.04, 0.02, -0.5, -0.18); return new THREE.ExtrudeGeometry(p, { depth: 0.7, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.08, bevelSegments: 2, curveSegments: 8 }).translate(0, 0, -0.35); })(),
+  humanHead: (() => {
+    // Shape the rounded cranium with a tapered jaw and raised cheeks.
+    const geo = new THREE.SphereGeometry(0.5, 48, 36);
+    const positions=geo.getAttribute("position");
+    for(let i=0;i<positions.count;i++){
+      const x=positions.getX(i), y=positions.getY(i), z=positions.getZ(i);
+      const jaw=THREE.MathUtils.smoothstep(-y,.035,.49);
+      const scalp=THREE.MathUtils.smoothstep(y,.2,.5);
+      const front = THREE.MathUtils.smoothstep(z, 0.18, 0.42);
+      const cheek = Math.exp(-((Math.abs(x) - 0.27) ** 2 / 0.035 + (y + 0.05) ** 2 / 0.035)) * front;
+      const brow = Math.exp(-((Math.abs(x) - 0.205) ** 2 / 0.014 + (y - 0.17) ** 2 / 0.009)) * front;
+      const socket = Math.exp(-((Math.abs(x) - 0.205) ** 2 / 0.012 + (y - 0.04) ** 2 / 0.007)) * front;
+      const faceZ = z + Math.max(0, 0.49 - z) * front * 0.85;
+      const bridge = (1.7 * Math.exp(-(x * x / 0.005 + (y - 0.01) ** 2 / 0.05)) + 2.2 * Math.exp(-(x * x / 0.003 + (y + 0.12) ** 2 / 0.004))) * front;
+      const chin = Math.exp(-(x * x / 0.03 + (y + 0.32) ** 2 / 0.008)) * front;
+      positions.setXYZ(i, x * (1 - 0.32 * jaw - 0.12 * scalp + 0.04 * cheek), y, faceZ - 0.05 * jaw * (1 - front) + 0.015 * cheek + 0.018 * brow - 0.012 * socket + 0.045 * bridge + 0.015 * chin);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  })(),
+  tailored: (() => {
+    // A fitted torso with a soft chest plane and folds gathered at the waist.
+    const outline = [[0, -0.5], [0.38, -0.5], [0.42, -0.47], [0.39, -0.35], [0.40, -0.20], [0.45, 0.03], [0.50, 0.26], [0.49, 0.35], [0.42, 0.42], [0.22, 0.49], [0, 0.50]].map(([r, y]) => new THREE.Vector2(r, y));
+    const geo = new THREE.LatheGeometry(new THREE.SplineCurve(outline).getPoints(40), 32);
+    const p = geo.getAttribute("position");
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const front = THREE.MathUtils.smoothstep(z, 0.05, 0.36);
+      const fold = 0.015 * Math.sin(y * 22 + x * 7) * Math.exp(-((y + 0.25) ** 2) / 0.035);
+      p.setXYZ(i, x * (1 + 0.025 * Math.exp(-((y - 0.26) ** 2) / 0.015)), y, z - 0.18 * Math.max(0, z - 0.34) * front + fold * front);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  })(),
+  sleeve: new THREE.LatheGeometry([
+    [0,-.5],[.37,-.5],[.40,-.45],[.42,-.25],[.47,.04],
+    [.50,.28],[.43,.42],[.29,.50],[0,.50]
+  ].map(([r,y])=>new THREE.Vector2(r,y)),14),
   round: new RoundedBoxGeometry(1, 1, 1, 1, 0.24),
   box: new THREE.BoxGeometry(),
   ball: new THREE.SphereGeometry(0.5, 12, 9),
@@ -18,9 +69,27 @@ const shapes = {
   taper: new THREE.CylinderGeometry(0.5, 0.37, 1, 10),
   skirt: new THREE.CylinderGeometry(0.35, 0.5, 1, 14),
   ring: new THREE.TorusGeometry(0.415, 0.085, 6, 16),
-  tip: new THREE.ConeGeometry(0.5, 1, 9),
+  tip: (() => {
+    // Swept, lightly ridged lock instead of a conical spike.
+    const geo = new THREE.LatheGeometry([[0, -0.5], [0.34, -0.5], [0.48, -0.34], [0.5, -0.15], [0.42, 0.08], [0.27, 0.3], [0.05, 0.48], [0, 0.5]].map(([r, y]) => new THREE.Vector2(r, y)), 18);
+    const p = geo.getAttribute("position");
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = y + 0.5;
+      const ridge = 1 + 0.06 * Math.cos(3 * Math.atan2(z, x));
+      p.setXYZ(i, x * ridge + 0.18 * t * t, y, z * ridge + 0.06 * t * t);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  })(),
 };
-const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+const material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.89,metalness:0});
+// Subtle local-space brushwork keeps the portraits painterly as they move.
+material.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vPaintPos;");
+  shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvPaintPos = position;");
+  shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vPaintPos;\nfloat paintHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat paintNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(paintHash(i), paintHash(i + vec2(1.0, 0.0)), f.x), mix(paintHash(i + vec2(0.0, 1.0)), paintHash(i + vec2(1.0)), f.x), f.y); }");
+  shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\nfloat wash = paintNoise(vPaintPos.xy * vec2(6.0, 12.0) + vPaintPos.z * 2.0);\nfloat bristle = paintNoise(vPaintPos.xy * vec2(21.0, 53.0) + vPaintPos.z * 3.0);\ndiffuseColor.rgb *= mix(vec3(0.90, 0.92, 0.96), vec3(1.08, 1.05, 1.0), wash) * (0.94 + 0.12 * bristle);");
+  };
 const library = new Map<string, THREE.BufferGeometry>();
 
 function group(parent: Part, x = 0, y = 0, z = 0) {
@@ -48,7 +117,7 @@ function sculpt(parent: Part, key: string, build: (stamp: Stamp) => void) {
       chunk.deleteAttribute("uv");
       const rgb = new THREE.Color(color);
       const colors = new Float32Array(chunk.getAttribute("position").count * 3);
-      for (let i = 0; i < colors.length; i += 3) rgb.toArray(colors, i);
+      for (let i = 0; i < colors.length; i += 3) { const p = chunk.getAttribute("position"), v = i / 3; const warm = shape === "humanHead" ? Math.exp(-((Math.abs((p.getX(v) - x) / w) - .28) ** 2 / .03 + ((p.getY(v) - y) / h + .06) ** 2 / .04)) * THREE.MathUtils.smoothstep((p.getZ(v) - z) / d, .12, .48) : 0; colors[i] = rgb.r * (1 + warm * .16); colors[i + 1] = rgb.g * (1 - warm * .05); colors[i + 2] = rgb.b * (1 - warm * .07); }
       chunk.setAttribute("color", new THREE.BufferAttribute(colors, 3));
       parts.push(chunk);
     });
@@ -113,49 +182,69 @@ function pesoNote(elbow: Part) {
   return note;
 }
 
-export function createActor(kind: string) {
+/** Fictional Manila food-stall guests. These labels are not names of real people. */
+export const featuredRegulars = [
+  ["konsi_bando", "Konsi Bando"],
+  ["tali_takes", "Tali Takes"],
+  ["ate_sinta", "Ate Sinta"],
+] as const;
+
+export function createActor(kind: string, body?: "mika-masculine") {
   if (kind === "vendor") return createVendor();
   const thief = kind === "thief";
   const chef = kind === "nena";
   const student = kind === "estudyante";
+  // Explicitly scoped to the named student guest; no face, hair or roster changes.
+  const masculineMika = student && body === "mika-masculine";
   const driver = kind === "jeepney_driver";
   const elder = kind === "tita_lola";
   const tourist = kind === "balikbayan";
   const suit = kind === "office_worker";
-  const skin = driver ? 0xb45f3b : tourist ? 0xcc7842 : student ? 0xf3ac74 : elder ? 0xef9b68 : 0xdb804c;
-  const shirt = thief ? 0x291f38 : chef
+  const bando = kind === "konsi_bando";
+  const tali = kind === "tali_takes";
+  const sinta = kind === "ate_sinta";
+  const skin = bando ? 0xc77c50 : tali ? 0x9c593b : sinta ? 0xe5a877 : driver ? 0xb45f3b : tourist ? 0xcc7842 : student ? 0xd49a72 : elder ? 0xc78d69 : 0xbd815e;
+  const shirt = bando ? 0xe8d4a5 : tali ? 0x18a89c : sinta ? 0xbf3c58 : thief ? 0x291f38 : chef
     ? white
     : student
       ? 0xf5f3e6
       : driver
         ? gold
         : elder
-          ? 0xd93372
+          ? 0xa45b72
           : tourist
             ? 0x00a78b
             : 0x344577;
-  const pants = chef ? 0x442039 : driver ? 0x324255 : tourist ? 0xe2af63 : 0x17213b;
-  const hair = elder ? 0x988da6 : chef ? 0x371e31 : ink;
+  const pants = bando ? 0x3b343d : tali ? 0x333151 : sinta ? 0x57324d : chef ? 0x442039 : driver ? 0x324255 : tourist ? 0xe2af63 : 0x17213b;
+  const hair = bando ? 0x382934 : tali ? 0x262239 : sinta ? 0x40222e : elder ? 0x988da6 : chef ? 0x371e31 : ink;
   const root = new THREE.Group();
   root.name = kind;
   const torso = group(root, 0, 0.81);
   const head = group(torso, 0, 0.69, 0.015);
+  // Preserve gameplay rigs and reduce the exaggerated toy proportions.
+  if (bando) head.scale.set(1.04, 0.98, 1);
+  if (tali) head.scale.set(0.98, 1.02, 1);
+  if (sinta) head.scale.set(0.99, 1.04, 0.99);
+  head.scale.multiply(new THREE.Vector3(0.64, 0.82, 0.79));
   const eyes = group(head);
   const key = kind + ":";
 
   const face = sculpt(head, key + "skin", (s) => {
-    s("round", skin, 0, 0, 0, 0.465, 0.457, 0.42);
-    s("ball", skin, 0, -0.038, 0.21, 0.069, 0.073, 0.067);
-    for (const side of [-1, 1]) s("ball", skin, side * 0.223, -0.005, 0, 0.099, 0.133, 0.102);
+    s("humanHead", skin, 0, 0, 0, bando ? 0.508 : sinta ? 0.442 : 0.465,
+      bando ? 0.431 : tali ? 0.483 : 0.457, 0.42);
+    for (const side of [-1, 1]) { s("ball", skin, side * 0.223, -0.005, 0, 0.099, 0.133, 0.102); s("smooth", new THREE.Color(skin).multiplyScalar(0.70).getHex(), side * 0.238, -0.006, 0.052, 0.030, 0.075, 0.010, -side * 0.16); s("smooth", skin, side * 0.230, -0.018, 0.059, 0.012, 0.041, 0.009, -side * 0.12); }
+    if (elder) for (const side of [-1, 1]) { const crease = new THREE.Color(skin).multiplyScalar(0.76).getHex(); s("smooth", crease, side * 0.13, -0.035, 0.213, 0.052, 0.005, 0.008, -side * 0.13); s("smooth", crease, side * 0.085, -0.09, 0.207, 0.009, 0.055, 0.008, side * 0.35); }
   });
   const brows = [-1, 1].map(side => {
     const brow = group(head, side * 0.102, 0.085, 0.214);
-    sculpt(brow, key + "brow", s => s("round", hair, 0, 0, 0, 0.117, 0.028, 0.025));
+    sculpt(brow, key + "brow", s => {
+      s("brow", hair, 0, 0, 0, bando ? 0.127 : sinta ? 0.101 : 0.117, bando ? 0.045 : 0.038, 0.025, sinta ? side * -0.12 : 0, 0, side < 0 ? Math.PI : 0);
+        });
     return { brow, side };
   });
   const smile = sculpt(head, "mouth:happy", s => {
-    s("ball", 0x6c1a27, 0, -0.122, 0.207, 0.132, 0.036, 0.023, 0.075);
-    s("ball", white, 0, -0.115, 0.215, 0.111, 0.018, 0.013, 0.075);
+    s("ball", 0x6c1a27, 0, -0.122, 0.207, 0.112, 0.024, 0.023, 0.075);
+    s("ball", white, 0, -0.115, 0.215, 0.083, 0.012, 0.013, 0.075);
   });
   const frown = sculpt(head, "mouth:frown", s => {
     for (const side of [-1, 1]) s("round", 0x591422, side * 0.035, -0.133, 0.215, 0.083, 0.024, 0.018, -side * 0.36);
@@ -166,11 +255,11 @@ export function createActor(kind: string) {
     for (const side of [-1, 1]) {
       const x = side * 0.223;
       s("round", hair, x * 0.949, 0.088, 0.077, 0.064, 0.188, 0.115, -side * 0.12);
-      s("ball", 0xcf593e, side * 0.15, -0.062, 0.19, 0.073, 0.027, 0.018, side * 0.07, 0, side * 0.45);
+
       if (chef || elder) s("ring", elder ? white : gold, x * 1.07, -0.095, 0.04, 0.086, 0.126, 0.115);
       if (suit || tourist || elder) {
         const y = elder ? -0.018 : 0.02;
-        s("ring", tourist ? gold : ink, side * 0.104, y, 0.24, 0.203, 0.163, 0.153);
+        s("ring", tourist ? gold : ink, side * 0.101, y, 0.232, 0.183, 0.125, 0.099);
         if (tourist) {
           s("round", 0x0a3757, side * 0.105, y, 0.236, 0.173, 0.124, 0.031);
           s("box", 0x50e0fa, side * 0.105, y + 0.018, 0.255, 0.094, 0.014, 0.006, 0.39);
@@ -178,7 +267,25 @@ export function createActor(kind: string) {
       }
     }
     if (suit || tourist || elder) s("box", tourist ? gold : ink, 0, 0.029, 0.24, 0.069, 0.018, 0.018);
-    if (thief) {
+    if (bando) {
+      // Side-swept pompadour; hands stay free for the order and payment rig.
+      s("ball", hair, -0.108, 0.247, 0.098, 0.396, 0.195, 0.366, 0.31);
+      s("ball", 0x725160, -0.075, 0.297, 0.191, 0.244, 0.048, 0.083, 0.31);
+      s("ball", hair, 0.154, 0.189, 0.109, 0.17, 0.145, 0.241, -0.46);
+    } else if (tali) {
+      // Backward cap and one visible earbud instead of a phone in the hand.
+      s("ball", 0x58389c, 0, 0.23, -0.049, 0.566, 0.314, 0.497);
+      s("round", 0x352651, 0.026, 0.176, -0.277, 0.383, 0.061, 0.341, 0.08);
+      s("round", 0xb3ead7, 0.019, 0.247, 0.17, 0.123, 0.055, 0.047, 0.12);
+      s("ball", white, 0.259, 0.007, 0.1, 0.081, 0.096, 0.077);
+    } else if (sinta) {
+      // Asymmetrical bob, a rolled silk scarf and amber drop earrings.
+      s("round", hair, -0.218, -0.035, -0.023, 0.187, 0.439, 0.29, -0.12);
+      s("ball", 0x733742, -0.131, 0.233, 0.135, 0.375, 0.113, 0.2, 0.38);
+      s("round", hair, 0.207, 0.027, -0.038, 0.142, 0.314, 0.192, 0.13);
+      for (const side of [-1, 1])
+        s("ball", gold, side * 0.249, -0.103, 0.085, 0.059, 0.121, 0.055);
+    } else if (thief) {
       s("ball",0x221b2f,0,.19,-.02,.585,.33,.53);
       s("tube",0x46345a,0,.139,0,.578,.085,.523);
       s("round",0x1a182c,0,-.114,.156,.447,.188,.2);
@@ -231,18 +338,27 @@ export function createActor(kind: string) {
   sculpt(eyes, key + "eyes", (s) => {
     for (const side of [-1, 1]) {
       const x = side * 0.096;
-      s("ball", white, x, 0.016, 0.209, 0.105, 0.083, 0.021);
-      s("ball", ink, x, 0.018, 0.217, 0.067, 0.082, 0.024);
-      s("ball", 0xffffff, x - 0.012, 0.037, 0.23, 0.019, 0.02, 0.008);
-      s("round", ink, x, 0.048, 0.222, 0.124, 0.019, 0.02, 0.08 * side);
+      s("ball", white, x, 0.016, 0.209, 0.089, 0.043, 0.021);
+      s("ball", 0x67412c, x, 0.018, 0.217, 0.035, 0.038, 0.024); s("ball", ink, x, 0.018, 0.232, 0.015, 0.024, 0.008);
+      s("ball", 0xffffff, x - 0.010, 0.027, 0.239, 0.009, 0.009, 0.006);
+      s("round", ink, x, 0.041, 0.222, 0.098, 0.009, 0.02, 0.10 * side); s("round", new THREE.Color(skin).multiplyScalar(0.72).getHex(), x, -0.008, 0.218, 0.085, 0.007, 0.012, -0.08 * side);
     }
   });
 
-  sculpt(torso, key + "body", (s) => {
-    s("tube", skin, 0, 0.487, 0, 0.184, 0.227, 0.176);
-    s("taper", shirt, 0, 0.236, 0, 0.494, 0.418, 0.333);
-    s("round", shirt, 0, 0.383, 0, 0.488, 0.16, 0.31);
-    if (!chef && !elder) s("round", pants, 0, 0, 0, 0.408, 0.175, 0.299);
+  sculpt(torso, key + (masculineMika ? "body:mika-masculine" : "body"), (s) => {
+    s("tube", skin, 0, 0.487, 0, masculineMika ? 0.194 : 0.184, 0.227, 0.176);
+    s("tailored", shirt, 0, .216, 0, masculineMika?.563:.519,.476,masculineMika?.337:.318);
+    const seam=new THREE.Color(shirt).multiplyScalar(.67).getHex();
+    if(student || suit || driver){
+      for(const side of [-1,1]){
+        s("smooth", seam, side*.168,.106,.104,.183,.012,.021,-side*.23,0,-side*.34);
+        s("smooth", seam, side*.150,.182,.122,.126,.009,.014,side*.29,0,-side*.30);
+      }
+      s("smooth", seam, 0,.407,.133,.173,.037,.035,0,-.1);
+    }
+
+    if (!chef && !elder)
+      s("round", pants, 0, 0, 0, masculineMika ? 0.416 : 0.408, 0.175, 0.299);
     if (chef) {
       s("skirt", 0xc81b38, 0, -0.114, 0, 0.614, 0.423, 0.487);
       s("tube", gold, 0, -0.282, 0, 0.618, 0.036, 0.49);
@@ -254,8 +370,14 @@ export function createActor(kind: string) {
       s("ball", gold, 0, 0.097, -0.194, 0.379, 0.129, 0.099);
     } else if (student) {
       s("round", 0x1763ba, 0, 0.194, -0.201, 0.429, 0.438, 0.231);
-      for (const side of [-1, 1]) s("round", 0x237ee7, side * 0.165, 0.281, 0.115, 0.064, 0.385, 0.101);
-      s("round", red, 0, 0.297, 0.165, 0.069, 0.269, 0.048, -0.12);
+      for (const side of [-1, 1]){
+        const x=side*(masculineMika?.177:.165);
+        const z=masculineMika?.134:.115;
+        s("round",0x45586a,x,.325,z,.048,.203,.022,-side*.072);
+        s("round",0x45586a,x+side*.009,.204,z-.008,.046,.118,.021,side*.075);
+        s("round",0x6e7c81,x-side*.015,.322,z+.012,.006,.186,.006,-side*.072);
+      }
+      s("round", red, 0, 0.297, masculineMika ? 0.189 : 0.165, 0.069, 0.269, 0.048, -0.12);
     } else if (driver) {
       s("round", white, -0.144, 0.232, 0.13, 0.133, 0.503, 0.091);
       s("box", red, -0.144, 0.025, 0.177, 0.128, 0.035, 0.011);
@@ -266,6 +388,26 @@ export function createActor(kind: string) {
         s("ball", white, i * 0.051, 0.32 + i * i * 0.011, 0.167 - Math.abs(i) * 0.011, 0.053, 0.053, 0.053);
       bloom(s, -0.117, 0.188, 0.153, 0.06);
       bloom(s, 0.031, 0.095, 0.146, 0.043);
+    } else if (bando) {
+      // Warm-cream barong with embroidery and a tiny plain boutonniere;
+      // no real party color, name badge or public insignia.
+      for (const side of [-1, 1]) {
+        s("round", 0xc79b5f, side * 0.051, 0.248, 0.173, 0.016, 0.31, 0.018);
+        s("round", white, side * 0.05, 0.428, 0.142, 0.09, 0.103, 0.061, side * 0.38);
+      }
+      for (let row = 0; row < 4; row++)
+        s("ball", white, 0, 0.34 - row * 0.062, 0.177, 0.022, 0.022, 0.018);
+      s("round", 0x729c60, -0.126, 0.355, 0.18, 0.026, 0.079, 0.018, 0.23);
+      s("ball", 0xf3e1b9, -0.138, 0.392, 0.184, 0.048, 0.044, 0.028);
+    } else if (tali) {
+      // Chest pouch stays attached to the torso, not the action hand.
+      s("round", 0x45316d, 0.12, 0.251, 0.157, 0.062, 0.432, 0.071, -0.36);
+      s("round", 0x51347b, 0.0, 0.18, 0.186, 0.239, 0.156, 0.109);
+      s("round", 0xc7f4e4, 0.0, 0.218, 0.242, 0.131, 0.024, 0.02);
+    } else if (sinta) {
+      s("round", 0xf1a8a4, -0.013, 0.385, 0.179, 0.343, 0.096, 0.078, 0.12);
+      s("round", 0xda777d, 0.142, 0.254, 0.183, 0.088, 0.241, 0.075, 0.29);
+      s("ball", 0xffc9ad, 0.08, 0.386, 0.22, 0.062, 0.057, 0.039);
     } else if (tourist) {
       s("round", white, 0, 0.223, 0.142, 0.144, 0.416, 0.086);
       for (const side of [-1, 1]) bloom(s, side * 0.134, 0.208 + side * 0.085, 0.152, 0.058);
@@ -277,9 +419,9 @@ export function createActor(kind: string) {
     }
   });
   const joints = [-1, 1].map((side) => {
-    const hip = group(root, side * 0.108, 0.795, 0);
+    const hip = group(root, side * (masculineMika ? 0.113 : 0.108), 0.795, 0);
     const knee = group(hip, 0, -0.354, 0);
-    const shoulder = group(torso, side * 0.245, 0.371, 0);
+    const shoulder = group(torso, side * (masculineMika ? 0.276 : 0.245), 0.371, 0);
     const elbow = group(shoulder, 0, -0.289, 0);
     sculpt(hip, key + "thigh", (s) => {
       if (chef || elder) s("tube", skin, 0, -0.246, 0, 0.134, 0.221, 0.134);
@@ -293,18 +435,56 @@ export function createActor(kind: string) {
       s("round", chef ? gold : student ? red : 0x523448, 0, -0.422, 0.047, 0.181, 0.036, 0.286);
     });
     sculpt(shoulder, key + "sleeve", (s) => {
-      s("ball", shirt, 0, -0.044, 0, chef ? 0.214 : 0.158, chef ? 0.228 : 0.167, chef ? 0.207 : 0.163);
-      s("taper", shirt, 0, -0.145, 0, 0.16, 0.278, 0.166);
-      s("tube", chef ? gold : shirt, 0, -0.245, 0, 0.139, 0.044, 0.139);
+      s("sleeve", shirt, 0, -.102, 0, chef?.201:.179,.352,chef?.188:.168,side*.04);
+      // Small pressed folds give the shared sleeve a tailored silhouette.
+      const fold = new THREE.Color(shirt).multiplyScalar(.88).getHex();
+      s("round", fold, -.01, -.06, chef ? .09 : .08, .09, .01, .01, -.22);
+      s("round", fold, .008, -.20, chef ? .08 : .07, .08, .008, .01, .18);
+
+      s("tube", chef?gold:new THREE.Color(shirt).multiplyScalar(.83).getHex(),0,-.253,0,.145,.026,.144);
     });
-    sculpt(elbow, key + "hand", (s) => {
+    const forearmShell = (s: Stamp) => {
       s("ball", skin, 0, 0, 0, 0.123, 0.122, 0.122);
       s("taper", skin, 0, -0.126, 0, 0.123, 0.252, 0.123);
-      s("round", skin, 0, -0.283, 0, 0.133, 0.147, 0.144);
-      s("ball", skin, 0, -0.257, 0.061, 0.081, 0.105, 0.078);
       if (chef || tourist) s("tube", gold, 0, -0.192, 0, 0.119, 0.035, 0.12);
+    };
+    const relaxedHand = sculpt(elbow, key + "hand:" + side, (s) => {
+      forearmShell(s);
+      s("round", skin, 0, -0.28, 0, 0.112, 0.11, 0.115); for (let i = 0; i < 4; i++) s("round", skin, (i - 1.5) * 0.027, -0.347, 0.015, 0.025, 0.072, 0.048);
+      s("round", skin, -side * 0.062, -0.288, 0.035, 0.036, 0.085, 0.055, side * 0.32);
     });
-    return { side, hip, knee, shoulder, elbow };
+    let pointHand: THREE.Object3D | undefined;
+    let indexFinger: Part | undefined;
+    function showPointHand(weight: number) {
+      const show = weight >= 0.49;
+      if (show && !pointHand) {
+        pointHand = sculpt(elbow, key + "point-palm:" + side, (s) => {
+          forearmShell(s);
+          s("round", skin, side * 0.013, -0.281, 0, 0.133, 0.125, 0.125);
+          // Fold the other fingers into the palm; the separate index points along -Y.
+          for (let i = 0; i < 3; i++) {
+            s("ball", skin, side * (0.022 + i * 0.023), -0.304 + i * 0.006, 0.027,
+              0.034, 0.088, 0.074, side * 0.19);
+          }
+          s("ball", skin, -side * 0.05, -0.272, 0.038, 0.056, 0.095, 0.063, side * 0.34);
+        });
+        pointHand.name = "customer-point-palm";
+        indexFinger = group(elbow, 0, -0.32, 0);
+        indexFinger.name = "customer-point-index";
+        sculpt(indexFinger, key + "point-index", (s) => {
+          s("round", skin, 0, -0.067, 0, 0.049, 0.149, 0.051);
+          s("ball", skin, 0, -0.139, 0, 0.047, 0.054, 0.049);
+        });
+      }
+      relaxedHand.visible = !show;
+      if (pointHand) pointHand.visible = show;
+      if (indexFinger) {
+        indexFinger.visible = show;
+        indexFinger.scale.y = THREE.MathUtils.lerp(0.12, 1, THREE.MathUtils.smoothstep(weight, 0.49, 1));
+      }
+    }
+    return { side, hip, knee, shoulder, elbow, showPointHand,
+      pointBaseShoulder: shoulder.quaternion.clone(), pointBaseElbow: elbow.quaternion.clone() };
   });
   const { shoulder: arm, elbow: forearm } = joints[0];
   const note = pesoNote(forearm);
@@ -312,7 +492,101 @@ export function createActor(kind: string) {
   const neutralArm = new THREE.Euler();
   const neutralForearm = new THREE.Euler();
   let clock = 0;
+  let pointJoint: (typeof joints)[number] | undefined;
+  const pointHead = new THREE.Euler();
+  const aim = new THREE.Vector3(), direction = new THREE.Vector3();
+  const bend = new THREE.Vector3(), elbowPosition = new THREE.Vector3();
+  const shoulderGoal = new THREE.Quaternion(), elbowGoal = new THREE.Quaternion();
+  const inverse = new THREE.Quaternion();
+  function clearOrderPoint() {
+    if (!pointJoint) return;
+    pointJoint.shoulder.quaternion.copy(pointJoint.pointBaseShoulder);
+    pointJoint.elbow.quaternion.copy(pointJoint.pointBaseElbow);
+    pointJoint.showPointHand(0);
+    head.rotation.copy(pointHead);
+    pointJoint = undefined;
+  }
+  const gripJoint = joints[1]; // the other arm can still present the peso note
+  const gripLocal = new THREE.Vector3(0,-0.285,0);
+  const gripTarget = new THREE.Vector3(), gripRay = new THREE.Vector3();
+  const gripPole = new THREE.Vector3(), gripHinge = new THREE.Vector3();
+  const gripShoulder = new THREE.Quaternion(), gripForearm = new THREE.Quaternion();
+  let gripping = false;
+  function clearSelfServeGrip() {
+    if (!gripping) return;
+    gripJoint.shoulder.quaternion.copy(gripJoint.pointBaseShoulder);
+    gripJoint.elbow.quaternion.copy(gripJoint.pointBaseElbow);
+    gripping = false;
+  }
+  function setSelfServeGrip(world: THREE.Vector3, amount = 1) {
+    clearOrderPoint();
+    clearSelfServeGrip();
+    if (!(amount > 0) || !Number.isFinite(world.x + world.y + world.z)) return false;
+    const handWeight = THREE.MathUtils.clamp(amount,0,1);
+    const { shoulder,elbow } = gripJoint;
+    torso.worldToLocal(gripTarget.copy(world));
+    gripRay.subVectors(gripTarget,shoulder.position);
+    const wanted = gripRay.length(), upper = elbow.position.length(), lower = -gripLocal.y;
+    if (wanted < 0.02 || wanted > upper+lower+0.018) return false;
+    const reach = Math.min(wanted,upper+lower-0.001);
+    gripRay.multiplyScalar(1/wanted);
+    // Forward two-link articulation with a down/out elbow pole, not a moving prop overlay.
+    const along = (upper*upper-lower*lower+reach*reach)/(2*reach);
+    const outward = Math.sqrt(Math.max(0,upper*upper-along*along));
+    gripPole.set(0.48,-0.84,-0.34).addScaledVector(gripRay,
+      -(0.48*gripRay.x-0.84*gripRay.y-0.34*gripRay.z));
+    if (gripPole.lengthSq()<1e-6) gripPole.set(1,0,0).addScaledVector(gripRay,-gripRay.x);
+    gripPole.normalize();
+    gripHinge.copy(gripRay).multiplyScalar(along).addScaledVector(gripPole,outward).normalize();
+    gripShoulder.setFromUnitVectors(pointDown,gripHinge);
+    shoulder.quaternion.slerp(gripShoulder,handWeight);
+    gripHinge.copy(elbow.position).applyQuaternion(shoulder.quaternion);
+    gripHinge.multiplyScalar(-1).addScaledVector(gripRay,reach).normalize()
+      .applyQuaternion(inverse.copy(shoulder.quaternion).invert());
+    gripForearm.setFromUnitVectors(pointDown,gripHinge);
+    elbow.quaternion.slerp(gripForearm,handWeight);
+    gripping = true;
+    return true;
+  }
+  function readSelfServeGrip(out: THREE.Vector3) {
+    return gripJoint.elbow.localToWorld(out.copy(gripLocal));
+  }
+  function setOrderPoint(target: THREE.Vector3 | null, elapsed: number, reduced = false) {
+    clearSelfServeGrip();
+    clearOrderPoint();
+    const weight = pointWeight(elapsed, reduced);
+    if (!target || weight <= 0 || note.visible ||
+      !Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isFinite(target.z)) return false;
+    torso.worldToLocal(aim.copy(target));
+    // The queue/service controls facing. Do not torque a guest around to a target behind them.
+    if (aim.z < -0.07) return false;
+    const joint = aim.x > 0.08 ? joints[1] : joints[0];
+    direction.subVectors(aim, joint.shoulder.position);
+    if (direction.lengthSq() < 0.09) return false;
+    direction.normalize();
+    // A small outward, downwards elbow bend gives the shoulder silhouette a
+    // clear break while the forearm/index still align with the exact tray.
+    bend.set(joint.side * 0.37, -1, 0.02);
+    bend.addScaledVector(direction, -bend.dot(direction)).normalize();
+    direction.addScaledVector(bend, 0.46).normalize();
+    shoulderGoal.setFromUnitVectors(pointDown, direction);
+    joint.shoulder.quaternion.slerp(shoulderGoal, weight);
+    elbowPosition.copy(joint.elbow.position).applyQuaternion(joint.shoulder.quaternion)
+      .add(joint.shoulder.position);
+    direction.subVectors(aim, elbowPosition).normalize()
+      .applyQuaternion(inverse.copy(joint.shoulder.quaternion).invert());
+    elbowGoal.setFromUnitVectors(pointDown, direction);
+    joint.elbow.quaternion.slerp(elbowGoal, weight);
+    joint.showPointHand(weight);
+    pointHead.copy(head.rotation);
+    head.rotation.x += 0.14 * weight;
+    head.rotation.y += THREE.MathUtils.clamp(Math.atan2(aim.x, Math.max(0.30, aim.z)), -0.60, 0.60) * weight;
+    pointJoint = joint;
+    return true;
+  }
   function animate(time: number, speed: number, action: Action) {
+    clearSelfServeGrip();
+    clearOrderPoint();
     clock = time;
     const pace = THREE.MathUtils.clamp(speed, 0, 1);
     const beat = time * 12;
@@ -329,7 +603,8 @@ export function createActor(kind: string) {
     head.rotation.y = 0.08 * Math.sin(time * 2) - torso.rotation.y * 0.71;
     head.rotation.z = cheer ? 0.147 * Math.sin(time * 7) : 0.037 * Math.cos(time * 3.2);
     eyes.scale.y = 1 - 0.94 * Math.pow(Math.max(0, Math.sin(time * 2.11)), 120);
-    for (const { side, hip, knee, shoulder, elbow } of joints) {
+    for (const joint of joints) {
+      const { side, hip, knee, shoulder, elbow } = joint;
       const reach = side * swing;
       const flex = Math.max(0, Math.cos(beat) * side) * pace;
       hip.position.y = 0.795 + bounce - 0.026 * Math.abs(swing);
@@ -338,6 +613,7 @@ export function createActor(kind: string) {
       hip.rotation.z = 0.066 * side;
       knee.rotation.x = flex * (elder ? 0.43 : 0.79) + Math.max(0, -reach) * stride * 0.43;
       shoulder.rotation.z = side * (cheer ? 2.52 + 0.16 * Math.sin(time * 9) : carry ? 0.11 : 0.185);
+      shoulder.rotation.y = 0;
       shoulder.rotation.x = carry
         ? -0.66
         : cheer
@@ -352,6 +628,9 @@ export function createActor(kind: string) {
           : cook
             ? -1.08 + 0.3 * Math.cos(time * 11)
             : -0.23 - 0.35 * Math.max(0, -reach);
+      elbow.rotation.y = elbow.rotation.z = 0;
+      joint.pointBaseShoulder.copy(shoulder.quaternion);
+      joint.pointBaseElbow.copy(elbow.quaternion);
     }
     neutralHead.copy(head.rotation);
     neutralArm.copy(arm.rotation);
@@ -359,6 +638,7 @@ export function createActor(kind: string) {
   }
 
   function setMood(anger: number, paying: boolean) {
+    if (paying) clearOrderPoint();
     const t = paying ? 0 : THREE.MathUtils.clamp(anger, 0, 1);
     face.material = flush[Math.round(t * (flush.length - 1))];
     smile.visible = t < 0.5;
@@ -382,7 +662,7 @@ export function createActor(kind: string) {
   }
   animate(0, 0, "idle");
   setMood(0, false);
-  return { root, animate, setMood };
+  return { root, animate, setMood, setOrderPoint, setSelfServeGrip, readSelfServeGrip };
 }
 
 // The stall is viewed from close range. Keep the vendor's jewellery, fingers,
@@ -544,5 +824,8 @@ function createVendor() {
   }
   animate(0, 0, "idle");
   // The vendor neither waits in line nor pays for orders.
-  return { root, animate, setMood(_anger: number, _paying: boolean) {} };
+  return { root, animate, setMood(_anger: number, _paying: boolean) {},
+    setOrderPoint(_target: THREE.Vector3 | null, _elapsed: number, _reduced = false) { return false; },
+    setSelfServeGrip(_target: THREE.Vector3, _amount = 1) { return false; },
+    readSelfServeGrip(out: THREE.Vector3) { return root.getWorldPosition(out); } };
 }
