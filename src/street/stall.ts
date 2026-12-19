@@ -13,6 +13,8 @@ const prices = [10,20,15];
 const sauces = ["Suka","Tamis","Sili"];
 const actors = ["office_worker","estudyante","balikbayan","jeepney_driver","tita_lola"];
 const lanes = [-1.51,0,1.51];
+const districts = ["Quiapo", "Binondo", "Ermita", "Sampaloc", "Intramuros"];
+const dayKey = "manila-rush-street-day";
 const storeKey = "manila-rush-merienda-best";
 type Phase = "intro"|"choose"|"dip"|"serve"|"over";
 
@@ -94,7 +96,7 @@ export async function startStall(){
   const app=document.querySelector<HTMLElement>("#app")!;
   app.innerHTML=`<main id="merienda">
     <header><div class="logotype">MANILA <span>RUSH</span></div>
-      <nav><a href="?jeepney">Jeepney Rush</a><a href="?classic">2D campaign</a><button id="mute">Sound on</button><button id="hold" hidden>Pause</button></nav>
+      <nav><button id="mute">Sound on</button><button id="hold" hidden>Pause</button></nav>
     </header>
     <aside hidden><b id="receipt"></b><h2></h2><div id="sawsawan"></div><div id="totals"><span id="earnings"></span><span id="left"></span></div></aside>
     <div id="prices"></div>
@@ -107,6 +109,13 @@ export async function startStall(){
   stage.prepend(canvas);
   let phase:Phase="intro", paused=false, count=0, food=1, sauce=1, pesos=0, best=0;
   let left=60, time=0, cookStart=0, servedAt=0, perfect=false, speed=1;
+  let day=1;
+  try {
+    const saved=Number(localStorage.getItem(dayKey));
+    if(Number.isSafeInteger(saved) && saved>0)day=saved;
+  } catch { /* Play without storage. */ }
+  const district=()=>districts[(day-1)%districts.length];
+  const quota=()=>Math.min(180,60+10*(day-1));
   let shownNeedle=0, last=performance.now(), zone=.5;
   try {best=Number(localStorage.getItem(storeKey))||0;}catch{ /* Local storage optional */ }
   const buttons=foods.map((name,i)=>{
@@ -120,21 +129,21 @@ export async function startStall(){
     get("h1").textContent=heading;get("#prompt").textContent=prompt;
   };
   function intro(){
-    copy("Merienda sa Maynila","Pick a skewer and time the sauce dip. "+(best?"Best ₱"+best:"One minute on the cart."));
+    copy("Merienda sa Maynila", "Day "+day+" · "+district()+" · Earn ₱"+quota()+" in 60s"+(best?" · Best ₱"+best:""));
     cta.textContent="Start shift";
   }
   function ticket(){
-    get("#receipt").textContent="ORDER  /  "+String(count+1).padStart(2,"0");
+    get("#receipt").textContent="DAY "+day+" · #"+String(count+1).padStart(2,"0");
     get("h2").textContent=foods[food];
     get("#sawsawan").textContent="With "+sauces[sauce].toLowerCase();
-    get("#earnings").textContent="₱"+pesos;
+    get("#earnings").textContent="₱"+pesos+"/"+quota();
     get("#left").textContent=Math.ceil(left)+"s";
   }
   function next(){
     phase="choose"; cta.hidden=true; meter.hidden=true;
-    food=count===0?1:(food+1+Math.floor(Math.random()*2))%3;
-    sauce=count===0?1:Math.floor(Math.random()*3);
-    zone=[.24,.5,.76][sauce]; speed=Math.min(1.65,1+.045*count);
+    food=count===0?day%3:(food+1+Math.floor(Math.random()*2))%3;
+    sauce=count===0?(day+Math.floor(day/3))%3:Math.floor(Math.random()*3);
+    zone=[.24,.5,.76][sauce]; speed=Math.min(1.65,1+.045*count+.03*(day-1));
     sticks.forEach(s=>s.visible=false);
     buttons.forEach(b=>b.classList.remove("picked"));
     ticket();copy("Ano’ng sa ’yo?","Tap the tray for the order on the ticket.");
@@ -162,7 +171,7 @@ export async function startStall(){
     perfect=Math.abs(shownNeedle-zone)<=.135;
     const amount=prices[food]+(perfect?10:0);
     pesos+=amount;count++;servedAt=time;phase="serve";cta.hidden=true;meter.hidden=true;
-    get("#earnings").textContent="₱"+pesos;
+    get("#earnings").textContent="₱"+pesos+"/"+quota();
     if(pesos>best){
       best=pesos;try{localStorage.setItem(storeKey,String(best));}catch{/* No persistence */}
     }
@@ -224,8 +233,14 @@ export async function startStall(){
         left=Math.max(0,left-dt);get("#left").textContent=Math.ceil(left)+"s";
         if(left<=0){
           phase="over";pause.hidden=true;meter.hidden=true;cta.hidden=false;
-          cta.textContent="Play again";audio.stopMusic();audio.play("ding");
-          copy("Kita today · ₱"+pesos,count+" served · Best ₱"+best);
+          const passed=pesos>=quota();
+          if(passed){
+            day++;
+            try{localStorage.setItem(dayKey,String(day));}catch{ /* Session progress remains available. */ }
+          }
+          cta.textContent=passed?"Start day "+day:"Retry day "+day;
+          audio.stopMusic();audio.play("ding");
+          copy("Kita today · ₱"+pesos,count+" served · "+(passed?"Next stop: ":"Try again in ")+district()+" · Goal ₱"+quota());
           sticks.forEach(s=>s.visible=false);buttons.forEach(b=>b.classList.remove("picked"));
           get("aside").hidden=true;
         }
