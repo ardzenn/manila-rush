@@ -25,17 +25,17 @@ export function createLine(scene:T.Scene){
   reset();
   return {
     line,reset,
-    advance(){
-      const guest=line.shift()!;
+    advance(index=0){
+      const guest=line.splice(index,1)[0];
       guest.exit=true;line.push(guest);
     },
     update(dt:number,time:number,served:boolean,reduced:boolean){
       line.forEach((a,i)=>{
         const p=a.root.position;
-        if(a.exit && (p.x< -4.8 || reduced)){
+        if(a.exit && (p.x< -4.8 || p.x>4.9 || reduced)){
           p.set(6,0,-3.2);a.exit=false;
         }
-        const [x,z]=a.exit?[-5.4,-1.2]:slots[i];
+        const [x,z]=a.exit?[p.x>.6?5.4:-5.4,-1.2]:slots[i];
         const d=Math.hypot(x-p.x,z-p.z);
         const walking=d>.02;
         const fraction=walking?Math.min(1,(reduced?20:dt*(a.exit?3.6:2.8))/d):0;
@@ -86,10 +86,6 @@ export function createBench(scene:T.Scene){
   }
   const bubbles=Array.from({length:18},(_,i)=>mesh(bench,new T.SphereGeometry(.027,6,4),0xffde87,
     Math.cos(i*2.4)*.12*Math.sqrt(i),1.35,1.39+Math.sin(i*2.4)*.095*Math.sqrt(i)));
-  const plate=mesh(bench,new T.CylinderGeometry(.5,.41,.048,32),0xffedc9,1.63,1.05,1.43);
-  plate.scale.z=.75;
-  const edge=mesh(bench,new T.TorusGeometry(.46,.018,6,32),0x017b81,1.63,1.08,1.43);
-  edge.rotation.x=Math.PI/2;edge.scale.y=.75;
   const tongs=new T.Group();scene.add(tongs);
   for(const side of [-1,1]){
     const arm=mesh(tongs,new T.BoxGeometry(.042,.038,1.21),0xb4c6ca,side*.091,0,.6);
@@ -104,7 +100,7 @@ export function createBench(scene:T.Scene){
   rain.setAttribute("position",new T.BufferAttribute(drops,3));
   const shower=new T.LineSegments(rain,new T.LineBasicMaterial({color:0xe4fbff,transparent:true,opacity:.66}));
   shower.frustumCulled=false;scene.add(shower);
-  return {cash,tongs,thief,grate,plate,update(dt:number,time:number,cooking:boolean,event:string,locked:boolean){
+  return {cash,tongs,thief,grate,update(dt:number,time:number,cooking:boolean,event:string,locked:boolean){
     lid.visible=locked;
     lid.position.z=0;lid.position.y=.3;
     const warning=event==="heat";
@@ -114,7 +110,7 @@ export function createBench(scene:T.Scene){
       b.visible=cooking&&!grate.visible||warning;
       b.scale.setScalar((warning?2:1)*(.95+Math.sin(time*10+i)*.66));
     });
-    const approaching=event==="thief";
+    const approaching=event==="thief" || event==="snatch";
     const pos=thief.root.position;
     pos.x=T.MathUtils.clamp(pos.x+(approaching?2.9:-5)*dt,-6,-1.65);
     thief.root.visible=pos.x> -5.8;

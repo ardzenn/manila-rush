@@ -103,3 +103,21 @@
   #merienda #speech{left:44%;top:32%}
   #merienda #danger{top:16%}
 }
+#merienda {user-select:none;-webkit-user-select:none}
+#merienda .station{position:absolute;translate:-50% -50%;z-index:2;padding:.36em .53em;font:1em 'Lilita One',sans-serif;box-shadow:0 2px 2px #15273866}
+#merienda #pay,#merienda #side{background:#006749;border:2px solid #fff5cd;color:white;font-size:1.15em}
+#merienda #side.runner{background:#ac3016}
+#merienda #pan{color:#ffdd74}
+#merienda footer,#merienda #prices .ticket,#merienda .station:not(#pay,#side){pointer-events:none}
+#merienda .cta,#merienda #prices .ticket{pointer-events:auto}
+#merienda .ticket{cursor:grab;font-size:clamp(10px,1.75vmin,19px)}
+#merienda.dragging canvas{cursor:grabbing}
+#merienda #speech{top:10%}
+#merienda #danger{font-size:.86em}
+@media(orientation:portrait){
+#merienda #speech{top:30%}
+#merienda .station{font-size:10px}
+#merienda #side{font-size:10px;white-space:normal;width:29%}
+#merienda .ticket{padding:.3em}
+#merienda #copy{max-width:100%}
+}

@@ -1,3 +1,4 @@
+import {friesTray,friesPortion,basket,dips} from "./bites";
 import * as T from "three";
 import { createMarket } from "./market";
 import { createCart } from "./cart";
@@ -9,10 +10,10 @@ import { createJeepney } from "./jeepney";
 import { AudioSystem } from "../systems/AudioSystem";
 import "./market.css";
 
-const foods = ["Fish balls","Kwek-kwek","Isaw"];
-const prices = [10,20,15];
+const foods = ["Fish balls","Kwek-kwek","Isaw","Fries"];
+const prices = [10,20,15,25];
 const sauces = ["Suka","Tamis","Sili"];
-const lanes = [-1.51,0,1.51];
+const lanes = [-1.71,-.57,.57,1.71];
 const districts = ["Quiapo", "Binondo", "Ermita", "Sampaloc", "Intramuros"];
 const dayKey = "manila-rush-street-day";
 const storeKey = "manila-rush-merienda-best";
@@ -46,12 +47,12 @@ export async function startStall(){
   scene.add(jeep);
   jeep.scale.setScalar(.9);
   const trays=lanes.map((x,i)=>{
-    const tray=createTray(i);
+    const tray=i===3?friesTray():createTray(i);tray.scale.x=.73;
     tray.position.set(x,1.01,.05); scene.add(tray);
     return tray;
   });
   const sticks=lanes.map((_,i)=>{
-    const stick=createStick(i);stick.visible=false;scene.add(stick);return stick;
+    const stick=i===3?friesPortion():createStick(i);stick.visible=false;scene.add(stick);return stick;
   });
   // Ground the props with a soft contact patch in the diffuse light under the tarp.
   const patch=document.createElement("canvas");
@@ -88,7 +89,8 @@ export async function startStall(){
   market.traverse(o=>{
     if(o instanceof T.Mesh && !Array.isArray(o.material))o.material.color.multiplyScalar(.61);
   });
-  const jars=[[2.49,.024],[2.50,.426],[2.96,.327]];
+  const fryer=basket();fryer.position.set(0,1.35,1.39);scene.add(fryer,dips());
+  const bowls=[1.02,1.54,2.06];
   const app=document.querySelector<HTMLElement>("#app")!;
   app.innerHTML=`<main id="merienda">
     <header><div class="logotype">MANILA <span>RUSH</span></div>
@@ -117,13 +119,12 @@ export async function startStall(){
   } catch { /* Play without storage. */ }
   const district=()=>districts[(day-1)%districts.length];
   let shift=new Shift(day);
-  let shownNeedle=0, last=performance.now(), zone=.5;
+  let last=performance.now();
   try {best=Number(localStorage.getItem(storeKey))||0;}catch{ /* Local storage optional */ }
   const buttons=foods.map((name,i)=>{
     const el=document.createElement("button");
-    el.className="ticket";el.style.setProperty("--rot",[-3,1,-2][i]+"deg");
+    el.className="ticket";el.style.setProperty("--rot",[-3,1,-2,3][i]+"deg");
     el.innerHTML=name+" <span>₱"+prices[i]+"</span>";
-    el.onclick=()=>pick(i);
     get("#prices").append(el);return el;
   });
   const copy=(heading:string,prompt:string)=>{
@@ -146,10 +147,10 @@ export async function startStall(){
   }
   function next(){
     if(phase!=="intro"&&phase!=="over"){
-      queue.advance();shift.advance();
+      queue.advance();if(!side.hidden){const l=queue.line;[l[0],l[1]]=[l[1],l[0]];}shift.advance();
     }
     phase="choose"; cta.hidden=true; meter.hidden=true;
-    food=shift.order===0?day%3:(food+1+Math.floor(Math.random()*2))%3;
+    food=shift.order===0?day%4:shift.order===1?3:(food+1+Math.floor(Math.random()*3))%4;
     sauce=shift.order===0?(day+Math.floor(day/3))%3:Math.floor(Math.random()*3);
     speed=Math.min(1.65,1+.045*shift.served+.03*(day-1));
     sticks.forEach(s=>s.visible=false);
@@ -157,51 +158,75 @@ export async function startStall(){
     speech.hidden=false;
     get("#speech b").textContent=queue.line[0].name.toUpperCase()+" · "+(queue.line.length-1)+" WAITING";
     get("#speech strong").textContent=foods[food]+", "+sauces[sauce].toLowerCase()+" po!";
-    ticket();copy("Cook the order","Tap the requested tray or press 1, 2 or 3.");
+    ticket();resetBatch();
   }
   function begin(){
-    audio.startMusic();audio.play("order");shift=new Shift(day);queue.reset();
+    audio.startMusic();audio.play("order");shift=new Shift(day);queue.reset();sideIndex=0;side.hidden=true;restock=0;
     pause.hidden=false;news.hidden=true;lockedUntil=0;get("aside").hidden=false;next();last=performance.now();
   }
-  function timing(verb:string){
-    meter.hidden=false;cta.hidden=false;cta.textContent=verb;
-    get("#zone").style.left=(zone-.135)*100+"%";get("#needle").style.left="0%";shownNeedle=0;
-    cookStart=time;
+  function tag(label:string,id:string){
+    const el=document.createElement("button");
+    el.className="station";el.id=id;el.textContent=label;stage.append(el);return el;
   }
-  function pick(i:number){
-    if(paused||phase!=="choose")return;
-    if(i!==food){
-      audio.play("click",.6);notify(queue.line[0].name+" asked for "+foods[food]);return;
+  const saucesUI=sauces.map((s,i)=>tag(s,"dip"+i));
+  const pan=tag("Fryer","pan"),pay=tag("","pay"),side=tag("","side");
+  pay.hidden=side.hidden=true;
+  const snacks=[createStick(0),new T.Group()];
+  // Caramelized turon with a folded wrapper and streaks of brown sugar.
+  const roll=new T.Mesh(new T.CylinderGeometry(.068,.066,.48,8),new T.MeshStandardMaterial({color:0xe79731}));
+  roll.rotation.z=1.28;snacks[1].add(roll);
+  for(let i=-2;i<=2;i++){
+    const band=new T.Mesh(new T.TorusGeometry(.067,.006,4,9),new T.MeshStandardMaterial({color:0x913e10}));
+    band.position.y=i*.076;band.rotation.x=1.42+.24*Math.sin(i);roll.add(band);
+  }
+  scene.add(...snacks);
+  let snack=snacks[0],sideFood="Fish balls";
+  let sideIndex=0,sideTime=0,runner=false,restock=0;
+  const sideGuest=()=>queue.line[1];
+  function sideOrder(dt:number){
+    if(side.hidden){
+      if(shift.elapsed<[5,18,32,45][sideIndex] || sideIndex>=4 || sideGuest().exit)return;
+      snack=snacks[sideIndex%2];sideFood=sideIndex%2?"Turon":"Fish balls";
+      side.hidden=false;sideTime=7;runner=(sideIndex++ + day)%2===0;
+      side.classList.remove("runner");audio.play("order");
     }
-    audio.play("sizzle");phase="cook";buttons[i].classList.add("picked");sticks[i].visible=true;
-    zone=[.4,.55,.68][i];timing("Lift");
-    get("#sauce p").textContent="Lift in green for a perfect cook";
-    copy(food===2?"Grill the isaw":"Fry the skewer","Tap Lift or press Space");
+    sideTime-=dt;
+    const leaving=runner&&sideTime<4;
+    side.classList.toggle("runner",leaving);
+    side.textContent=sideGuest().name+" · "+(leaving?"Hoy! Bayad po!":runner?"Ako na! "+sideFood:sideFood+" · Take ₱10")+" ("+Math.ceil(sideTime)+")";
+    if(sideTime<=0){
+      notify(runner?"Takbo! Unpaid "+sideFood:"Missed the payment");
+      shift.lost++;shift.streak=0;queue.advance(1);side.hidden=true;ticket();
+    }
+  }
+  side.onclick=()=>{
+    if(paused||side.hidden)return;
+    if(runner&&sideTime>=4){notify("Watch for the money…");return;}
+    if(runner){runner=false;sideTime=4;audio.play("ding");notify("Ay, oo nga pala!");sideOrder(0);return;}
+    shift.sales+=10;shift.served++;ticket();side.hidden=true;
+    audio.play("cash");notify("Self-serve · +₱10");queue.advance(1);
+  };
+  function collect(){
+    if(paused||phase!=="serve")return;
+    const amount=shift.sell(prices[food],cooked);
+    audio.play(cooked?"combo":"cash");notify("Salamat! +₱"+amount);
+    next();
+  }
+  pay.onclick=collect;
+  let pointer=-1,dx=0,dy=0,grabX=0,grabY=0;
+  function cancel(){
+    pointer=-1;sticks.forEach(s=>s.scale.setScalar(1));
+    stage.classList.remove("dragging");
+  }
+  function resetBatch(){
+    cancel();phase="choose";pay.hidden=meter.hidden=true;
+    sticks.forEach(s=>s.visible=false);
+    buttons.forEach((b,i)=>b.classList.toggle("picked",i===food));
+    pan.textContent=food===2?"Grill":food===3?"Fry basket":"Fryer";
+    copy("Drag "+foods[food]+" to the "+pan.textContent.toLowerCase(),"Lift when golden, then drag to "+sauces[sauce]+".");
   }
   function action(){
-    if(paused)return;
-    if(phase==="intro"||phase==="over"){begin();return;}
-    if(time-cookStart<.16)return;
-    const hit=Math.abs(shownNeedle-zone)<=.135;
-    if(phase==="cook"){
-      cooked=hit;phase="dip";zone=[.24,.5,.76][sauce];timing("Dip");
-      audio.play(hit?"ding":"click");
-      get("#sauce p").textContent=sauces[sauce]+" · Dip in green";
-      copy(hit?"Golden!":"Ready to dip",hit?"Time the dip for +₱10":"Tap Dip or press Space");
-    }else if(phase==="dip"){
-      cooked=cooked&&hit;
-      phase="plate";servedAt=time;meter.hidden=true;cta.hidden=true;
-      cta.textContent="Serve "+queue.line[0].name;
-      audio.play("clean");
-      copy("Order up!","Tap the customer or press Serve.");
-    }else if(phase==="plate" && time-servedAt>=.7){
-      const perfect=cooked;
-      const amount=shift.sell(prices[food],perfect);
-      servedAt=time;phase="serve";cta.hidden=true;meter.hidden=true;ticket();
-      get("#speech strong").textContent=perfect?"Ang sarap!":"Salamat!";
-      audio.play(perfect?"combo":"cash");
-      copy("Sold · +₱"+amount,shift.streak>=3?"Perfect streak · extra ₱5":perfect?"Perfect cook and dip!":"Handing over the skewer");
-    }
+    if(!paused&&(phase==="intro"||phase==="over"))begin();
   }
   function respond(){
     if(paused||!shift.incident||danger.hidden)return;
@@ -211,6 +236,7 @@ export async function startStall(){
   danger.onclick=respond;
   function hold(){
     if(phase==="intro"||phase==="over")return;
+    cancel();
     paused=!paused;pause.textContent=paused?"Resume":"Pause";
     if(paused)audio.stopMusic();else {last=performance.now();audio.startMusic();}
     stage.classList.toggle("paused",paused);
@@ -224,28 +250,78 @@ export async function startStall(){
     if(e.key==="Escape")hold();
     if(e.code==="Space"){e.preventDefault();action();}
     if(e.code==="KeyF")respond();
-    if(/^[123]$/.test(e.key))pick(Number(e.key)-1);
   });
-  const ray=new T.Raycaster();
-  canvas.onpointerdown=e=>{
-    ray.setFromCamera(new T.Vector2(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight),camera);
-    if(shift.incident==="thief" && ray.intersectObjects([bench.cash,bench.thief.root],true).length){
-      respond();return;
+  const project=(x:number,y:number,z:number)=>{
+    const p=new T.Vector3(x,y,z).project(camera);
+    return [(p.x+1)*stage.clientWidth/2,(1-p.y)*stage.clientHeight/2];
+  };
+  function position(el:HTMLElement,x:number,y:number,z:number){
+    const [a,b]=project(x,y,z);el.style.left=a+"px";el.style.top=b+"px";
+  }
+  function near(x:number,y:number,z:number,w:number,h:number){
+    const [a,b]=project(x,y,z), scale=project(1,y,z)[0]-stage.clientWidth/2;
+    return Math.abs(dx-a)<Math.max(20,w*scale)&&Math.abs(dy-b)<Math.max(24,h*scale);
+  }
+  const atPan=()=>near(0,1.35,1.39,.71,.4);
+  const atBowl=(i:number)=>near(bowls[i],1.19,1.43,.29,.38);
+  const guest=()=>near(0,1.88,-1.15,.59,.72);
+  function move(e:PointerEvent){
+    const rect=stage.getBoundingClientRect();dx=e.clientX-rect.left;dy=e.clientY-rect.top;
+  }
+  stage.addEventListener("pointerdown",e=>{
+    if(paused||pointer>=0||e.button!==0||phase==="intro"||phase==="over")return;
+    const el=e.target as HTMLElement;
+    if(el.closest("button:not(.ticket):not(.station),#pay,#side"))return;
+    move(e);
+    if((shift.incident==="thief"||shift.incident==="snatch")&&
+      (near(bench.thief.root.position.x,1.9,-1.14,.51,.57)||near(-1.68,1.22,1.33,.63,.32))){respond();return;}
+    if(!side.hidden&&near(1.06,1.86,-1.69,.45,.59)){side.click();return;}
+    if(phase==="serve"&&guest()){collect();return;}
+    if(phase==="choose"){
+      const i=buttons.findIndex((b,j)=>b.contains(el)||near(lanes[j],1.26,.05,.55,.42));
+      if(i<0)return;
+      if(i!==food){notify("Pabili ng "+foods[food]+" po!");return;}
+      if(time<restock)return;
+    }else if(phase==="cook"){
+      if(!atPan())return;
+      if((time-cookStart)*speed<1){notify("Hilaw pa! Wait for gold.");return;}
+      cooked=(time-cookStart)*speed<=2.7;
+      phase="dip";meter.hidden=true;copy("Dip in "+sauces[sauce],"Release over the matching bowl.");
+    }else if(phase==="dip"?!atPan():phase==="plate"?!atBowl(sauce):true)return;
+    grabX=dx;grabY=dy;pointer=e.pointerId;stage.setPointerCapture(pointer);
+    stage.classList.add("dragging");
+  });
+  stage.onpointermove=e=>{if(pointer===e.pointerId)move(e);};
+  stage.onpointercancel=e=>{if(pointer===e.pointerId)cancel();};
+  stage.onpointerup=e=>{
+    if(pointer!==e.pointerId)return;
+    move(e);cancel();
+    if(Math.hypot(dx-grabX,dy-grabY)<8)return;
+    if(phase==="choose"&&atPan()){
+      phase="cook";cookStart=time;meter.hidden=false;audio.play("sizzle");
+      get("#zone").style.cssText="left:20%;width:34%";
+      copy(food===2?"Watch the grill":"Watch the oil","Drag to "+sauces[sauce]+" when ready.");
+    }else if(phase==="dip"){
+      const nearest=bowls.map(x=>Math.abs(dx-project(x,1.19,1.43)[0]));
+      if(!atBowl(sauce)||nearest[sauce]!==Math.min(...nearest)){notify("Sa "+sauces[sauce]+" po!");return;}
+      pan.textContent="Ready";phase="plate";audio.play("clean");servedAt=time;
+      copy("Drag from "+sauces[sauce]+" to "+queue.line[0].name,"Hand over the food across the counter.");
+    }else if(phase==="plate"&&guest()){
+      phase="serve";servedAt=time;audio.play("ding");
+      pay.hidden=false;pay.textContent="Take ₱"+(prices[food]+(cooked?10:0)+(cooked&&shift.streak>=2?5:0));
+      get("#speech strong").textContent="Bayad po!";
+      copy("Collect payment","Tap the money before they leave.");
     }
-    if(phase==="plate" && ray.intersectObjects([queue.line[0].root,bench.plate],true).length){
-      action();return;
-    }
-    const hit=ray.intersectObjects(trays,true)[0];if(!hit)return;
-    let o=hit.object;while(o.parent && o.parent!==scene)o=o.parent;
-    const i=trays.indexOf(o as T.Group);if(i>=0)pick(i);
   };
   function resize(){
     const w=stage.clientWidth,h=stage.clientHeight;
-    camera.aspect=w/h;camera.fov=Math.max(37,2*Math.atan(.57/camera.aspect)*180/Math.PI);
+    camera.aspect=w/h;camera.fov=Math.max(37,2*Math.atan(.62/camera.aspect)*180/Math.PI);
     camera.position.set(0,3.55,5.05);camera.lookAt(0,1.28,0);
     camera.updateProjectionMatrix();camera.updateMatrixWorld();
     renderer.setPixelRatio(Math.min(devicePixelRatio,2,(low?880:2100)/w));
     renderer.setSize(w,h,false);
+    position(pan,0,1.17,1.69);position(pay,0,1.55,-.85);position(side,1.57,1.29,-1.55);
+    saucesUI.forEach((b,i)=>position(b,bowls[i],1.06,1.65));
     buttons.forEach((el,i)=>{
       const p=new T.Vector3(lanes[i],1,.7).project(camera);
       el.style.left=(p.x+1)*50+"%";el.style.top=(1-p.y)*50+"%";
@@ -255,29 +331,33 @@ export async function startStall(){
   resize();intro();
   function placeStick(){
     const stick=sticks[food],p=stick.position;
-    const [x,z]=jars[sauce];
-    const u=T.MathUtils.smoothstep(time-cookStart,0,.5);
-    if(phase==="cook"){
-      p.set(lanes[food]*(1-u),1.57+.4*Math.sin(u*Math.PI)-.15*u,1.39*u);
-      stick.rotation.set(0,1.57*u,0);
-    }else if(phase==="dip"){
-      p.set(x*u,1.42+.56*Math.sin(u*2.25),T.MathUtils.lerp(1.39,z,u));
-      stick.rotation.set(-1.57*u,1.57*(1-u),0);
-    }else if(phase==="plate"){
-      const t=Math.min(1,(time-servedAt)/.7);
-      const pass=T.MathUtils.smoothstep(t,.33,1);
-      p.set(T.MathUtils.lerp(x,1.63,pass),1.86-.31*Math.sin(Math.min(t/.36,1)*Math.PI)-.67*pass,T.MathUtils.lerp(z,1.43,pass));
-      stick.rotation.set(-1.57*(1-pass),1.57*pass,0);
-      cta.hidden=t<1;
-    }else if(phase==="serve"){
-      const t=T.MathUtils.smoothstep(time-servedAt,0,.86);
-      p.set(1.63*(1-t),1.19+.38*t+.75*Math.sin(t*Math.PI),1.43-2.19*t);
-      stick.rotation.set(0,1.57,0);
+    const dragging=pointer>=0;
+    const active=phase!=="over"&&phase!=="intro";
+    fryer.visible=active&&food===3;
+    queue.line.forEach((a,i)=>a.setMood(!i&&active&&phase!=="serve"?T.MathUtils.clamp(1.6-2*shift.patience/shift.limit,0,1):0,
+      i===0?phase==="serve":i===1&&!side.hidden&&!runner));
+    snacks.forEach(s=>s.visible=s===snack&&!side.hidden);
+    if(snack.visible){
+      snack.position.copy(sideGuest().root.position).add(new T.Vector3(.21,1.64,.57));
+      snack.rotation.set(.35,1.1,.2);
     }
-    if(stick.visible)bench.tongs.position.copy(p);
-    else bench.tongs.position.set(.84,1.24,1.69);
+    trays.forEach((t,i)=>t.visible=i!==food||time>=restock||!active);
+    bench.tongs.visible=false;
+    stick.visible=active&&(dragging||phase!=="choose");
+    stick.rotation.set(0,food===3?0:1.57,0);
+    if(dragging){
+      p.set(2*dx/stage.clientWidth-1,1-2*dy/stage.clientHeight,.5).unproject(camera);
+      p.sub(camera.position).normalize().multiplyScalar(3.2).add(camera.position);
+      stick.scale.setScalar(.78);
+    }else if(phase==="plate"){
+      p.set(bowls[sauce],1.32+.08*Math.cos((time-servedAt)*7),1.43);
+      stick.rotation.set(food===3?0:-1.18,0,.15);
+    }else if(phase==="serve"){
+      p.set(.27,1.55,-.65);
+    }else p.set(0,1.43+.015*Math.sin(time*12),1.39);
   }
   function closeShift(){
+    cancel();pay.hidden=side.hidden=true;
     phase="over";pause.hidden=true;meter.hidden=true;cta.hidden=false;
     danger.hidden=true;news.hidden=true;speech.hidden=true;shift.incident=null;
     const passed=shift.sales>=shift.quota;
@@ -291,9 +371,12 @@ export async function startStall(){
     get("aside").hidden=true;
   }
   function updateShift(dt:number){
+    const previous=shift.incident;
     const miss=shift.tick(dt,phase!=="serve");
     if(!shift.left){closeShift();return;}
     if(miss){notify(miss);audio.play("burn");ticket();}
+    if(miss&&previous==="snatch"){restock=time+2;if(phase!=="serve")resetBatch();notify("Naku! Restocking for 2 seconds.");}
+    sideOrder(dt);
     if(shift.incident){
       const event=hazards[shift.incident];
       if(danger.hidden){
@@ -304,24 +387,21 @@ export async function startStall(){
       get("#danger i").style.width=100*shift.remaining/shift.duration+"%";
     }else danger.hidden=true;
     get("#left").textContent=Math.ceil(shift.left)+"s";
-    const ratio=shift.patience/shift.limit;
+    const ratio=phase==="serve"?Math.max(0,1-(time-servedAt)/6):shift.patience/shift.limit;
     get("#speech i").style.width=ratio*100+"%";
     get("#speech i").style.background=ratio<.28?"#ec4937":"#158365";
-    if(!shift.patience){
+    if(phase!=="serve" && ratio<.32)get("#speech b").textContent=queue.line[0].name.toUpperCase()+" · GUTOM NA AKO!";
+    if(!ratio){
       notify(queue.line[0].name+" left the line.");audio.play("walkout");
       shift.lost++;shift.streak=0;next();
     }
-    if(phase==="cook"||phase==="dip"){
-      const t=(time-cookStart)*speed*(phase==="cook"?.8:1);
-      shownNeedle=1-Math.abs(1-t%2);
-      get("#needle").style.left=shownNeedle*99+"%";
-      if(phase==="cook" && t>3.6 && !shift.incident){
-        phase="choose";meter.hidden=true;cta.hidden=true;sticks[food].visible=false;
-        buttons[food].classList.remove("picked");audio.play("burn");
-        copy("Burnt batch","Pick a fresh skewer and lift it sooner.");
-      }
+    if(phase==="cook"){
+      const t=(time-cookStart)*speed;
+      get("#needle").style.left=Math.min(99,t*20)+"%";
+      get("#sauce p").textContent=t<1?"Cooking…":t<=2.7?"Golden! Drag now · +₱10":"Quick, before it burns!";
+      pan.textContent=t<1?"Sizzle…":t<=2.7?"Golden!":"Lift now!";
+      if(t>=5){resetBatch();audio.play("burn");notify("Sunog! Try a fresh batch.");}
     }
-    if(phase==="serve" && time-servedAt>=.94){next();audio.play("order");}
   }
   function animate(now:number){
     const dt=Math.min(.15,Math.max(0,(now-last)*.001));last=now;
@@ -330,13 +410,13 @@ export async function startStall(){
       if(phase!=="intro" && phase!=="over")updateShift(dt);
       if(time>noticeUntil || shift.incident)news.hidden=true;
       queue.update(dt,time,phase==="serve",reduced);
-      bench.grate.visible=food===2 && phase==="cook";
+      bench.grate.visible=food===2 && (phase==="cook"||phase==="choose");
       bench.update(dt,time,phase==="cook",shift.incident??"",time<lockedUntil);
       placeStick();
       if(!reduced){
         steam.forEach((p,i)=>{
           const u=(time*.55+i*.217)%1;
-          p.position.set(lanes[i%3]+Math.sin(i*12.3)*.45+.08*Math.sin(time*3+i),1.36+u*.7,.2);
+          p.position.set(lanes[i%4]+Math.sin(i*12.3)*.45+.08*Math.sin(time*3+i),1.36+u*.7,.2);
           p.scale.set(.16+.19*u,.21+.49*u,1);p.material.opacity=.19*Math.sin(u*Math.PI);
         });
         jeep.position.x=((time*1.85+7)%28)-14;

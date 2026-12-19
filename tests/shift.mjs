@@ -14,7 +14,7 @@ shift.resolve(true);
 assert.equal(shift.sales,80);
 assert.equal(shift.stopped,1);
 assert.equal(shift.resolve(true),undefined);
-for(const [start,event,amount] of [[24,"heat",70],[38,"rain",55],[50,"thief",30]]){
+for(const [start,event,amount] of [[24,"heat",70],[38,"rain",55],[50,"snatch",55]]){
   shift.tick(start-shift.elapsed,false);
   assert.equal(shift.incident,event);
   shift.tick(shift.duration,false);

@@ -1,4 +1,5 @@
 export const hazards = {
+  snatch:{title:"Hands in the food tray!",action:"Guard food",cost:0,save:"Uy! Hands off the snacks!",miss:"Stolen batch!"},
   thief: {title:"A thief is reaching for the till!",action:"Lock till",cost:25,save:"Till locked. Cash safe!",miss:"The thief got away"},
   heat: {title:"Burner overheating!",action:"Turn down heat",cost:10,save:"Heat under control!",miss:"Burnt batch"},
   rain: {title:"Downpour! Protect the food.",action:"Pull tarp",cost:15,save:"Stock kept dry!",miss:"Wet ingredients"}
@@ -21,7 +22,7 @@ export class Shift{
   readonly day:number;
   constructor(day:number){
     this.day=day;
-    this.events=day%2 ? ["thief","heat","rain","thief"] : ["rain","thief","heat","thief"];
+    this.events=day%2 ? ["thief","heat","rain","snatch"] : ["rain","thief","heat","snatch"];
     this.duration=Math.max(3.4,6-.22*(day-1));
     this.patience=this.limit;
   }
@@ -48,7 +49,7 @@ export class Shift{
     const loss=Math.min(this.sales,event.cost);
     this.sales-=loss;
     this.streak=0;
-    return event.miss+" · −₱"+loss;
+    return loss ? event.miss+" · −₱"+loss : event.miss;
   }
   advance(){
     this.order++;

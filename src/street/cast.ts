@@ -82,6 +82,37 @@ function bloom(s: Stamp, x: number, y: number, z: number, r: number) {
   s("ball", gold, x, y, z + r * 0.24, r * 0.9, r * 0.9, r * 0.45);
 }
 
+// Keep changes local to each guest even when two share a costume.
+const flush = Array.from({ length: 41 }, (_, i) => {
+  const t = i / 40;
+  const mat = material.clone();
+  mat.color.setRGB(1 + 0.34 * t, 1 - 0.95 * t, 1 - 0.72 * t);
+  mat.emissive.setRGB(0.21 * t, 0, 0);
+  return mat;
+});
+
+function pesoNote(elbow: Part) {
+  const note = group(elbow, 0, -0.35, -0.083);
+  note.visible = false;
+  note.name = "peso-note";
+  note.rotation.set(1.42, 0.02, 0.12);
+  sculpt(note, "payment:bill", s => {
+    const green = 0x095a45;
+    s("box", green, 0, 0, 0, 0.389, 0.194, 0.013);
+    s("box", 0x80df92, 0, 0, 0, 0.369, 0.173, 0.016);
+    s("ball", 0xffedaa, 0, 0, 0, 0.176, 0.166, 0.024);
+    // Raised peso sign, readable even at gameplay distance.
+    s("box", green, -0.027, 0, 0.014, 0.017, 0.127, 0.006);
+    s("ring", green, 0.001, 0.028, 0.014, 0.082, 0.077, 0.058);
+    for (const y of [0.017, 0.04]) s("box", green, 0, y, 0.016, 0.12, 0.011, 0.004);
+    for (const side of [-1, 1]) {
+      s("box", 0x299264, 0.137 * side, 0, 0.009, 0.022, 0.173, 0.004);
+      s("ball", green, 0.137 * side, 0, 0.014, 0.064, 0.064, 0.01);
+    }
+  });
+  return note;
+}
+
 export function createActor(kind: string) {
   if (kind === "vendor") return createVendor();
   const thief = kind === "thief";
@@ -112,17 +143,30 @@ export function createActor(kind: string) {
   const eyes = group(head);
   const key = kind + ":";
 
-  sculpt(head, key + "portrait", (s) => {
+  const face = sculpt(head, key + "skin", (s) => {
     s("round", skin, 0, 0, 0, 0.465, 0.457, 0.42);
     s("ball", skin, 0, -0.038, 0.21, 0.069, 0.073, 0.067);
+    for (const side of [-1, 1]) s("ball", skin, side * 0.223, -0.005, 0, 0.099, 0.133, 0.102);
+  });
+  const brows = [-1, 1].map(side => {
+    const brow = group(head, side * 0.102, 0.085, 0.214);
+    sculpt(brow, key + "brow", s => s("round", hair, 0, 0, 0, 0.117, 0.028, 0.025));
+    return { brow, side };
+  });
+  const smile = sculpt(head, "mouth:happy", s => {
+    s("ball", 0x6c1a27, 0, -0.122, 0.207, 0.132, 0.036, 0.023, 0.075);
+    s("ball", white, 0, -0.115, 0.215, 0.111, 0.018, 0.013, 0.075);
+  });
+  const frown = sculpt(head, "mouth:frown", s => {
+    for (const side of [-1, 1]) s("round", 0x591422, side * 0.035, -0.133, 0.215, 0.083, 0.024, 0.018, -side * 0.36);
+  });
+  sculpt(head, key + "portrait", s => {
     s("ball", hair, 0, 0.13, -0.05, 0.522, 0.345, 0.455);
     s("round", hair, 0, 0.038, -0.104, 0.493, 0.39, 0.296);
     for (const side of [-1, 1]) {
       const x = side * 0.223;
-      s("ball", skin, x, -0.005, 0, 0.099, 0.133, 0.102);
       s("round", hair, x * 0.949, 0.088, 0.077, 0.064, 0.188, 0.115, -side * 0.12);
       s("ball", 0xcf593e, side * 0.15, -0.062, 0.19, 0.073, 0.027, 0.018, side * 0.07, 0, side * 0.45);
-      s("round", hair, side * 0.102, 0.085, 0.214, 0.117, 0.028, 0.025, side * (elder ? -0.12 : 0.16));
       if (chef || elder) s("ring", elder ? white : gold, x * 1.07, -0.095, 0.04, 0.086, 0.126, 0.115);
       if (suit || tourist || elder) {
         const y = elder ? -0.018 : 0.02;
@@ -139,9 +183,6 @@ export function createActor(kind: string) {
       s("tube",0x46345a,0,.139,0,.578,.085,.523);
       s("round",0x1a182c,0,-.114,.156,.447,.188,.2);
     }
-    // The smile wraps around the lower plane of the jaw.
-    s("ball", 0x6c1a27, 0, -0.122, 0.207, 0.132, 0.036, 0.023, 0.075);
-    s("ball", white, 0, -0.115, 0.215, 0.111, 0.018, 0.013, 0.075);
     if (chef) {
       s("ball", hair, -0.064, 0.261, -0.168, 0.27, 0.245, 0.257);
       s("tube", red, -0.052, 0.23, -0.143, 0.228, 0.062, 0.208);
@@ -265,7 +306,14 @@ export function createActor(kind: string) {
     });
     return { side, hip, knee, shoulder, elbow };
   });
+  const { shoulder: arm, elbow: forearm } = joints[0];
+  const note = pesoNote(forearm);
+  const neutralHead = new THREE.Euler();
+  const neutralArm = new THREE.Euler();
+  const neutralForearm = new THREE.Euler();
+  let clock = 0;
   function animate(time: number, speed: number, action: Action) {
+    clock = time;
     const pace = THREE.MathUtils.clamp(speed, 0, 1);
     const beat = time * 12;
     const swing = Math.sin(beat) * pace;
@@ -305,9 +353,36 @@ export function createActor(kind: string) {
             ? -1.08 + 0.3 * Math.cos(time * 11)
             : -0.23 - 0.35 * Math.max(0, -reach);
     }
+    neutralHead.copy(head.rotation);
+    neutralArm.copy(arm.rotation);
+    neutralForearm.copy(forearm.rotation);
+  }
+
+  function setMood(anger: number, paying: boolean) {
+    const t = paying ? 0 : THREE.MathUtils.clamp(anger, 0, 1);
+    face.material = flush[Math.round(t * (flush.length - 1))];
+    smile.visible = t < 0.5;
+    frown.visible = !smile.visible;
+    for (const { brow, side } of brows) {
+      brow.rotation.z = side * THREE.MathUtils.lerp(elder ? -0.12 : 0.16, 0.61, t);
+      brow.position.z = 0.214 + t * 0.052;
+      brow.scale.set(1 + t * 0.23, 1 + t * 0.47, 1);
+    }
+    head.rotation.copy(neutralHead);
+    head.rotation.y += Math.sin(clock * 18) * t * t * 0.24;
+    head.rotation.z += Math.sin(clock * 23) * t * t * 0.07;
+    note.visible = paying;
+    if (paying) {
+      arm.rotation.set(-1.5, -0.1, -0.12);
+      forearm.rotation.set(-0.44 + 0.052 * Math.sin(clock * 6), 0, 0);
+    } else {
+      arm.rotation.copy(neutralArm);
+      forearm.rotation.copy(neutralForearm);
+    }
   }
   animate(0, 0, "idle");
-  return { root, animate };
+  setMood(0, false);
+  return { root, animate, setMood };
 }
 
 // The stall is viewed from close range. Keep the vendor's jewellery, fingers,
@@ -468,5 +543,6 @@ function createVendor() {
       jaw.rotation.y = side * (cook ? 0.087 + 0.054 * Math.cos(time * 4.6) : 0.074);
   }
   animate(0, 0, "idle");
-  return { root, animate };
+  // The vendor neither waits in line nor pays for orders.
+  return { root, animate, setMood(_anger: number, _paying: boolean) {} };
 }
