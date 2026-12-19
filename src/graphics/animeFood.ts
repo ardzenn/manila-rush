@@ -1,4 +1,4 @@
-import Phaser from "phaser";
+import type Phaser from "phaser";
 import type { DishId } from "../types/game";
 
 export type DishQuality = "perfect" | "overcooked" | "burnt";

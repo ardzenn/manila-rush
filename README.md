@@ -1,6 +1,14 @@
 # Manila Rush
 
-A browser-based 2D top-down Filipino carinderia time-management game. You play **Aling Nena** across an ongoing circuit of Manila neighborhoods. Seat the queue, cook eight dishes on five stations, chain combos into Fever, and hit the daily peso quota before three guests walk out.
+Manila Rush has two WebGL 2 street games and a 2D campaign. Run the game from a web server so saves stay attached to the same origin.
+
+- **Merienda** (`/`) puts you across the counter from the vendor. Pick a matching tray with the mouse, touchscreen or 1–3 keys. Press **Dip!** or Space while the pointer is in the green zone for a ₱10 bonus. The shift lasts one minute.
+- **Jeepney Rush** (`/?jeepney`) takes place at a roadside kitchen. Use 1–3 to cook and Q, W or E to serve the left, middle or right passenger. You can also tap the stations and orders. Select the passenger while cooking to queue a handoff. Each stop cuts two seconds off the clock down to a 14-second minimum.
+- **2D campaign** (`/?classic`) keeps the original campaign save. Both 3D games have separate personal bests. Use Escape to pause or resume.
+
+## Campaign
+
+You play **Aling Nena** across an ongoing circuit of Manila neighborhoods. Seat the queue, cook eight dishes on five stations, chain combos into Fever, and hit the daily peso quota before three guests walk out.
 
 **Bayanihan** — Serve three perfect dishes, then tap the glowing parol to pause waiting guests’ patience for five seconds.
 
@@ -19,6 +27,8 @@ npm run dev
 ```
 
 Open the Vite URL (default `http://localhost:5173`).
+
+After `npm run build`, use `npm run offline` to produce `dist/Manila-Rush.html` with bundled code and fonts. Browser storage for a downloaded copy is separate from the web preview.
 
 ```bash
 npm run typecheck

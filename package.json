@@ -9,14 +9,17 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/progression.mjs"
+    "test": "node tests/progression.mjs",
+    "offline": "node scripts/offline.mjs"
   },
   "dependencies": {
     "@fontsource/lilita-one": "^5.3.1",
     "@rive-app/webgl2": "^2.61.0",
-    "phaser": "^4.3.0"
+    "phaser": "^4.3.0",
+    "three": "^0.180.0"
   },
   "devDependencies": {
+    "@types/three": "^0.180.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4"
   }

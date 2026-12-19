@@ -1,0 +1,62 @@
+#merienda{
+  --ink:#112b32;--paper:#fff2d4;--hot:#c03a24;--yellow:#ffce47;
+  position:relative;isolation:isolate;overflow:hidden;width:100%;height:100%;
+  color:var(--paper);font:600 clamp(13px,1.1vw,19px)/1.2 system-ui,sans-serif;
+  background:#273535;touch-action:none;
+}
+#merienda canvas{position:absolute;inset:0;display:block;width:100%;height:100%;cursor:pointer}
+#merienda:before{content:"";pointer-events:none;position:absolute;inset:0;z-index:1;
+ background:linear-gradient(#100e1f70,transparent 21%,transparent 74%,#100c19a6),
+ radial-gradient(ellipse at center, transparent 48%,#10091b45)}
+#merienda [hidden]{display:none!important}
+#merienda button,#merienda a{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:0;line-height:1;background:var(--ink);color:var(--paper);
+  border-radius:6px;border:1px solid #fffbdd54;text-decoration:none;
+  box-shadow:none;padding:.76em 1em;font:700 .92em/1 system-ui,sans-serif;
+  letter-spacing:0;white-space:nowrap;transition:background .15s;
+}
+#merienda button:hover,#merienda a:hover{background:#245056;transform:none}
+#merienda button:active{filter:brightness(.9)}
+#merienda header,#merienda footer,#merienda aside,#merienda #prices{position:absolute;z-index:2}
+#merienda header{left:3%;right:3%;top:3.5%;display:flex;justify-content:space-between;align-items:flex-start}
+#merienda nav{display:flex;gap:.45em;align-items:center}
+#merienda .logotype{font:italic 400 2.45em/.9 'Lilita One',sans-serif;
+ letter-spacing:-.04em;transform:rotate(-3deg);text-shadow:.04em .07em #842617,.08em .12em #142b31;
+ -webkit-text-stroke:.1em #142b31;paint-order:stroke fill}
+#merienda .logotype span{color:var(--yellow)}
+#merienda aside{top:17%;left:3%;background:#fff3cf;color:var(--ink);width:15em;transform:rotate(-2.5deg);
+ padding:1.1em 1.25em;box-shadow:2px 5px 10px #10091b59;
+ clip-path:polygon(0% 0%,100% 0%,100% 98%,90% 100%,83% 98%,71% 100%,51% 98%,40% 100%,27% 98%,22% 100%,0 98%)}
+#merienda aside b{font:800 .85em/1 monospace;letter-spacing:.08em;color:#8e311f}
+#merienda h2{margin:.25em 0 .05em;font:400 2.15em/1 'Lilita One',sans-serif}
+#merienda #totals{display:flex;justify-content:space-between;border-top:2px dashed #56463173;padding-top:.65em;margin-top:.8em;font:bold 1.2em monospace}
+#merienda #prices{inset:0;pointer-events:none}
+#merienda .ticket{position:absolute;translate:-50% 0;transform:rotate(var(--rot))!important;
+ pointer-events:auto;box-shadow:1px 3px 4px #142b317a;gap:.55em;padding:.38em .75em;
+ font:400 1.3em/1 'Lilita One',sans-serif;color:var(--ink);background:var(--paper);border-radius:2px}
+#merienda .ticket span{color:var(--hot)}
+#merienda .ticket:hover,#merienda .ticket.picked{background:var(--yellow)}
+#merienda footer{left:3%;right:3%;bottom:4%;display:flex;align-items:center;justify-content:space-between;gap:1em}
+#merienda h1 {margin:0 0 .13em;font:400 clamp(26px,3.7vw,70px)/.97 'Lilita One',sans-serif;letter-spacing:-.02em;text-shadow:0 3px 5px #2418209e}
+#merienda p{margin:0;font-weight:650;text-shadow:0 1px 3px #151818,0 1px 4px #151818}
+#merienda .cta {font:400 1.5em/1 'Lilita One',sans-serif;background:var(--yellow);border:0;color:var(--ink);
+ padding:.8em 1.35em;box-shadow:0 4px #b14720}
+#merienda .cta:hover{background:#ffe494}
+#merienda #sauce{background:var(--ink);padding:1em;border-radius:10px;width:min(45vw,34em)}
+#merienda #track{height:1.2em;background:#66413a;border-radius:4px;position:relative;margin-top:.75em}
+#merienda #zone,#merienda #needle{position:absolute;top:0;bottom:0;border-radius:3px}
+#merienda #zone{background:#62d9a8;width:27%}
+#merienda #needle{background:white;width:5px;top:-4px;bottom:-4px;box-shadow:0 0 0 2px #16232b}
+@media(max-height:560px){
+ #merienda{font-size:11px} #merienda aside{top:16%;font-size:10px;padding:.75em;width:13em}
+ #merienda .ticket{font-size:1.1em} #merienda footer{bottom:3%}
+}
+@media(orientation:portrait){
+ #merienda{font-size:12px} #merienda header{flex-direction:column;gap:1em}
+ #merienda footer{flex-direction:column;text-align:center;bottom:6%;gap:1.5em}
+ #merienda aside{top:16%;font-size:11px} #merienda #sauce{width:90%}
+ #merienda .ticket{font-size:1em;gap:.25em} #merienda h1{font-size:2.4em}
+}
+#merienda .ticket.picked{background:var(--yellow)}
+#merienda.paused:after{content:'Paused';position:absolute;inset:30% 0;display:grid;place-items:center;background:#09222ee0;font:3em 'Lilita One',sans-serif;z-index:3}
